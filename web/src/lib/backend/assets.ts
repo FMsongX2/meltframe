@@ -12,7 +12,7 @@ export function imageType(bytes:Buffer){
   if(bytes.toString('latin1',0,4)==='RIFF'&&bytes.toString('latin1',8,12)==='WEBP')return 'image/webp';
 }
 let client:S3Client|undefined;
-export const storage=()=>client??=new S3Client({region:process.env.AWS_REGION??'us-east-1',requestChecksumCalculation:'WHEN_REQUIRED'});
+export const storage=()=>client??=new S3Client({region:process.env.BUCKET_REGION??process.env.AWS_REGION??'us-east-1',requestChecksumCalculation:'WHEN_REQUIRED'});
 export async function assetOwner(request:Request){
   if(!isS3Configured()||!isServerBackendConfigured())return failure('Cloud storage is not configured.',503);
   const userId=await verifiedUserId(request.headers.get('authorization'));
