@@ -2,9 +2,9 @@
 
 **Category:** `#personal-expression` (Personal Expression)
 
-- **Live App (AWS Amplify Gen 3):** `[LIVE_AMPLIFY_URL — update immediately after production deploy]`
+- **Live App (AWS Amplify Gen 3):** https://meltframe.amplify.app
 - **Public GitHub Repository (MIT License):** https://github.com/FMsongX2/meltframe
-- **Demo Video (< 3 min):** `[DEMO_VIDEO_URL — update immediately after upload]`
+- **Demo Video (< 3 min):** `[DEMO_VIDEO_URL — pending YouTube upload]`
 
 ---
 

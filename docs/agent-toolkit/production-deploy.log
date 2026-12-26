@@ -1,0 +1,24 @@
+Deploying to App "meltframe"
+→ Uploading files
+✓ Files uploaded in 6.7s
+
+DeploymentID a8lbou9z32 created in Environment production!
+  Visit:    URL Pending
+  Monitor:  https://us-east-1.console.aws.amazon.com/amplifygen3/apps/meltframe/deployments/production/a8lbou9z32
+The deployment URL will be shown once the deployment completes.
+  → Queued...
+  → In progress...
+  ✓ Migrations applied in 24s (4 applied)
+  ✓ Built in 22s
+  ✓ Deployed in 9.8s
+  ✓ Deployment succeeded! (58s)
+
+DeploymentID a8lbou9z32 created in Environment production!
+  Visit:    https://meltframe.amplify.app
+  Monitor:  https://us-east-1.console.aws.amazon.com/amplifygen3/apps/meltframe/deployments/production/a8lbou9z32
+A new URL can take up to a minute to reach every edge location, so the first visitors may see intermittent errors. No action is needed.
+✓ Backend READY on branch production: 4 migrations applied (newest 20261226000004_add_cascade3d_course); /health answers 200 after 1s
+✓ https://meltframe.amplify.app answers 200 after 6s
+Warning: Security lint NOT run: row level security on the migrated tables was not checked.
+  Why: The lint runs psql in the local backend image, and this machine has no verified one for this app yet. The first db lint pulls the image once, and every deploy after it lints without a pull. To lint without a container, use a psql 16+ on this machine: set AWS_AMPLIFY_PSQL_BIN to its path, which every deploy reads, or pass --psql <path> to 'aws amplifygen3 db lint --env production'.
+  Run it: aws amplifygen3 db lint --env production

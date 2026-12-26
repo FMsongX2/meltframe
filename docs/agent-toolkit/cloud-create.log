@@ -1,0 +1,51 @@
+Waiting for IAM role to become available...
+
+✓ App 'meltframe' created successfully.
+
+Configuration file unchanged:
+    amplify.jsonc
+
+Website URL will be created after the first deployment.
+
+Environments created:
+  - preview  (default)
+  - production
+
+Next:
+  Deploy to preview:
+    aws amplifygen3 deploy
+  Deploy to production:
+    aws amplifygen3 deploy -e production
+  Change app settings (build commands, WAF):
+    aws amplifygen3 app edit
+
+Using an AI coding agent? Install the Amplify Gen 3 skill so the agent knows the Gen 3 commands and config:
+    aws agent-toolkit add-skill --skill-name aws-amplify
+App overview
+  App name:         meltframe
+  ARN:              arn:aws:amplifygen3:us-east-1:669597026331:app/meltframe
+  Install command:  npm ci
+  Build command:    npx @aws-amplifygen3/adapter-nextjs
+  Output dir:       .amplify
+  CreatedAt:        2026-12-26 21:39 KST
+  UpdatedAt:        2026-12-26 21:39 KST
+
+Backend
+  Status:  READY
+
+  Database usage:
+    BCU-hours this month: 0.00
+    Last used:            (not reported)
+
+  Applied settings, from the branch of each environment's active deployment:
+  ENVIRONMENT  BRANCH  MAX CAPACITY (BCU)  BACKUP RETENTION DAYS  AUTH
+  preview      -       -                   -                      -
+  production   -       -                   -                      -
+
+Security
+  Firewall:  Secured by default
+
+Environments
+  NAME        TYPE        URL
+  preview     PREVIEW     -
+  production  PRODUCTION  -

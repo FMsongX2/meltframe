@@ -31,7 +31,7 @@ Built for the AWS Amplify your Ideas Competition (#personal-expression).
 
 Upload or capture any photo and watch it melt into real-time 2.5D and 3D optical liquid and granular beads in the browser—driven by a pure-TypeScript Q16.16 deterministic PBF solver, WebGL2 R32F screen-space fluid fusion, procedural Web Audio ASMR, and sub-1 KB replayable binary recipes (26,624x smaller than a 25 MB video).
 
-Live App (AWS Amplify Gen 3): [LIVE_AMPLIFY_URL]
+Live App (AWS Amplify Gen 3): https://meltframe.amplify.app
 Source Code (MIT License): https://github.com/FMsongX2/meltframe
 Builder Center Article: [ARTICLE_URL]
 

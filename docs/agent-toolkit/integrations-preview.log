@@ -1,0 +1,38 @@
+✓ Created Bedrock integration 'meltframe_ai'
+  Model:      us.amazon.nova-2-lite-v1:0
+✓ Connected to preview
+
+Note: this integration's environment variables and session policy are not
+available to the app until the environment is deployed again.
+
+Next:
+  Deploy preview to apply it:
+    aws amplifygen3 deploy --env preview
+=== INTEGRATION GET BEDROCK ===
+Integration 'meltframe_ai'
+  Type:       aws:bedrock:model
+  Model:      us.amazon.nova-2-lite-v1:0
+  CreatedAt:  2026-12-26 21:39 KST
+  UpdatedAt:  2026-12-26 21:39 KST
+
+Environment variables (resolved at deploy time):
+  BEDROCK_REGION   = us-east-1
+  BEDROCK_MODEL_ID = us.amazon.nova-2-lite-v1:0
+
+Referenced by:
+  meltframe (current)
+    preview
+=== INTEGRATION GET S3 ===
+Integration 'meltframe_assets'
+  Type:       aws:s3:bucket
+  Bucket:     arn:aws:s3:::meltframe-assets-669597026331
+  CreatedAt:  2026-12-26 21:39 KST
+  UpdatedAt:  2026-12-26 21:39 KST
+
+Environment variables (resolved at deploy time):
+  BUCKET_NAME   = meltframe-assets-669597026331
+  BUCKET_REGION = us-east-1
+
+Referenced by:
+  meltframe (current)
+    preview

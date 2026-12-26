@@ -4,8 +4,8 @@
 
 Upload or snap any photo, isolate the foreground object, reconstruct the background behind it, and watch the object melt into real-time optical liquid—dripping across scene ledges with its original photographic textures and colors intact. Built on **AWS Amplify Gen 3** for the **Amplify Your Ideas Competition** (`#personal-expression`).
 
-- **Live URL:** Pending cloud deployment (AWS account credentials required)
-- **Demo Video:** Pending recording
+- **Live URL:** https://meltframe.amplify.app (AWS Amplify Gen 3, `us-east-1`)
+- **Demo Video:** Pending YouTube upload
 - **Category:** `#personal-expression`
 - **License:** [MIT](./LICENSE)
 
@@ -142,7 +142,7 @@ Server-only (Amplify secrets / integrations — never exposed to clients):
 
 ## AWS Agent Toolkit Proof
 
-See [`docs/agent-toolkit/`](./docs/agent-toolkit/) for the `aws-amplify` (v3) skill installation log, `aws amplifygen3 local init --type fullstack` log, and the explicit boundary between the Amplify skill-managed app and the SAM housekeeping stack.
+See [`docs/agent-toolkit/`](./docs/agent-toolkit/) for the `aws-amplify` (v3) skill installation log, `aws amplifygen3 local init --type fullstack` log, cloud app creation, Bedrock/S3 integration wiring, and `preview`/`production` deployment logs, plus the explicit boundary between the Amplify skill-managed app and the SAM housekeeping stack.
 
 ## Open-Source Credits
 
