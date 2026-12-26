@@ -29,12 +29,24 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .transport{margin:17px 0 12px;justify-content:center}.hud{justify-content:center;gap:10px;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:13px;font:11px/1.7 var(--font-mono);color:var(--muted);text-align:center}.hud button{font:inherit;padding:5px;background:none;border-color:transparent}.message{margin:10px auto;overflow-wrap:anywhere;max-width:100%}
 .rail,dialog,.next{background:#121215;border:1px solid var(--line);border-radius:18px;padding:22px}
 .rail{padding:18px}
+.model-pill{width:fit-content;margin-bottom:14px;border:1px solid #96642266;border-radius:99px;background:#251e14;padding:4px 10px;color:#ffd284;font-size:11px}
+.prep-actions,.depth-progress{margin-top:14px}
+.prep-actions button{flex:1 1 140px}
+.depth-progress{color:#ffd284;font-size:12px}
+.depth-progress progress{display:block;width:100%;height:7px;margin-top:6px;accent-color:var(--gold)}
 .materials{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:14px 0;padding-bottom:14px;border-bottom:1px solid var(--line)}
 .materials button{background-color:transparent;justify-content:start;text-align:left;gap:7px;padding:7px 9px;font-size:12px}
 .materials button[aria-pressed=false]{border-color:transparent}
 .materials small{display:block;font-size:11px;font-weight:400}
 @media(min-width:801px){
+  .rail{padding:14px 16px}
+  .model-pill{margin-bottom:8px}
+  .materials{margin:8px 0;padding-bottom:10px;gap:5px}
+  .materials button{padding:5px 8px}
   .materials button i{width:26px;height:26px;flex:none}
+  .grain{margin-bottom:10px;padding-bottom:10px}
+  .grain-buttons+h3{margin-top:10px}
+  .grain-buttons button{padding:6px 0}
   .transport{min-width:0;margin:7px 0;gap:5px}
   .transport button{font-size:12px;line-height:16px;padding:5px 8px;gap:5px}
   .collection.replay{padding-top:12px}

@@ -1,5 +1,6 @@
 import {decodeImage,surface,type Scene} from '../lib/prep';
-import type {Buffers,CourseId,DemoMeta,MeltRecipe,WorkerInput,WorkerOutput} from '../lib/physics/types';
+import type {Buffers,ColorMode,CourseId,DemoMeta,MeltRecipe,WorkerInput,WorkerOutput} from '../lib/physics/types';
+import {parseGlb} from '../lib/physics/glb3d';
 import {getCourseSpec} from '../lib/physics/courses';
 import {createAsmrEngine} from '../lib/audio/asmr';
 import {createCascadeBackplate,buildCourseForegroundCanvas} from '../lib/renderer/cascade-art';
@@ -21,14 +22,18 @@ export async function demo(id:string,signal:AbortSignal,melt?:MeltDetail,recipe?
     const image=await decodeImage(await (await get(path)).blob());
     const ctx=surface(meta.width,meta.height);ctx.drawImage(image,0,0);if('close' in image)image.close();return ctx.canvas;
   }
-  const [foreground,plate]=await Promise.all([asset(meta.assets.foreground),asset(meta.assets.plate)]);
-  return {meta,foreground,plate};
+  async function model(path:string){
+    try{return await parseGlb(await (await get(path)).arrayBuffer());}
+    catch{return undefined;}
+  }
+  const [foreground,plate,mesh3d]=await Promise.all([asset(meta.assets.foreground),asset(meta.assets.plate),meta.assets.model?model(meta.assets.model):undefined]);
+  return {meta,foreground,plate,mesh3d};
 }
 function save(blob:Blob,ext:string){
   const link=document.createElement('a');link.href=URL.createObjectURL(blob);link.download=`meltframe.${ext}`;link.click();
   setTimeout(()=>URL.revokeObjectURL(link.href),1000);
 }
-type SessionOptions={course?:CourseId;recipe?:MeltRecipe;particleCount?:number;granularity?:number;onRecipe?:(recipe:MeltRecipe)=>void;onTick?:(tick:number)=>void;onHash?:(hash:string)=>void};
+type SessionOptions={course?:CourseId;colorMode?:ColorMode;recipe?:MeltRecipe;particleCount?:number;granularity?:number;onRecipe?:(recipe:MeltRecipe)=>void;onTick?:(tick:number)=>void;onHash?:(hash:string)=>void};
 export function openSession(worker:Worker,scene:Scene,host:HTMLElement,hud:HTMLElement|null,notify:(s:string)=>void,ready:()=>void,options:SessionOptions={}){
   const {meta,foreground}=scene;
   const rgba=foreground.getContext('2d')!.getImageData(0,0,meta.width,meta.height).data;
@@ -110,7 +115,8 @@ export function openSession(worker:Worker,scene:Scene,host:HTMLElement,hud:HTMLE
   const recipe=options.recipe?{...options.recipe,ticks:0}:undefined;
   const mobile=matchMedia('(max-width: 680px)').matches;
   const particleCount=options.particleCount??(orbit?(mobile?2000:3200):(mobile?4500:8500));
-  send({type:'init',rgba,meta,recipe,course,particleCount,granularity:options.granularity,material:meta.defaultMaterial},[rgba.buffer]);
+  send({type:'init',rgba,meta,recipe,course,particleCount,granularity:options.granularity,material:meta.defaultMaterial,
+    mesh3d:scene.mesh3d,colorMode:options.colorMode},[rgba.buffer]);
   return {send,play,resetOrbit:()=>orbit?.resetOrbit(),
     autoOrbit(active:boolean){cancelAnimationFrame(spin);if(active){previousTime=performance.now();spin=requestAnimationFrame(rotate);}},
     unlockAudio:asmr.unlock,setMuted:asmr.setMuted,isMuted:asmr.isMuted,getAudioTrack:asmr.getRecordingTrack,

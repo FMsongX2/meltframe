@@ -1,6 +1,7 @@
 import {CASCADE3D_SPEC,bowlFloorY} from '../physics/courses';
 import {SCALE} from '../physics/fixed';
 import {buildInflatedMesh} from '../physics/inflate3d';
+import {meshBounds} from '../physics/glb3d';
 import {materialIds,materials} from '../physics/materials';
 import {MASK_H,MASK_W} from '../physics/pbf';
 import type {SimulationSnapshot} from '../physics/types';
@@ -12,18 +13,23 @@ const solidVertex=`#version 300 es
 layout(location=0) in vec3 position;
 layout(location=1) in vec3 normal;
 layout(location=2) in vec2 coord;
+layout(location=3) in vec4 aColor;
+out vec4 vColor;
 uniform mat4 vp,model;
 out vec3 world,N;
 out vec2 uv;
 void main(){
   world=(model*vec4(position,1.)).xyz; N=mat3(model)*normal;uv=coord;
+  vColor=aColor;
   gl_Position=vp*vec4(world,1.);
 }`;
 const solidFragment=`#version 300 es
 precision highp float;
 in vec3 world,N;
 in vec2 uv;
-uniform int kind;
+in vec4 vColor;
+uniform int kind,useVertexColor;
+uniform vec2 meshYRange;
 uniform float front;
 uniform vec3 eye;
 uniform sampler2D photo,holes;
@@ -43,11 +49,18 @@ void main(){
     color=vec4(mix(stone,gold,.84*stripe(sin(a),0.,.16)),1.);return;
   }
   if(kind==2){
-    float edge=2.36+.6*front-world.y-.013*sin(24.*world.x+12.*world.z);
-    if(edge<0.||texture(holes,(world.xy-vec2(-.35,2.36))/vec2(.7,.6)).r>.48)discard;
-    vec3 pigment=texture(photo,uv).rgb;
-    vec3 lit=pigment*(.71+.38*light)+.33*spec+.07*panel+.14*fres;
-    if(front<.999)lit=mix(lit,vec3(1.,.64,.19),.86*(1.-smoothstep(0.,.014,edge)));
+    float wave=.035*sin(14.*world.x+9.*world.z)+.022*cos(18.*world.z-11.*world.x);
+    float edge=meshYRange.x+meshYRange.y*front-world.y+wave*meshYRange.y;
+    vec2 maskUV=(world.xy-vec2(-.35,meshYRange.x))/vec2(.7,meshYRange.y);
+    if((front<1.&&edge<0.)||texture(holes,maskUV).r>.48)discard;
+    vec3 pigment=useVertexColor==1?vColor.rgb:texture(photo,uv).rgb;
+    vec3 lit=pigment*(.74+.36*light)+.33*spec+.06*panel+(.12+.32*panel)*fres;
+    if(front<1.){
+      float rim=1.-smoothstep(0.,.022,edge);
+      float shimmer=.5+.5*sin(61.*world.x-44.*world.z+front*29.);
+      lit=mix(lit,vec3(1.,.38+.28*shimmer,.065),.9*rim);
+      lit+=vec3(1.,.86,.42)*stripe(edge,.004,.004)*(.55+.4*fres);
+    }
     color=vec4(lit,1.);return;
   }
   if(kind==3){
@@ -81,6 +94,8 @@ in float phase;
 uniform float radius;
 uniform mat4 projection;
 uniform int material;
+uniform float grain,refraction;
+uniform sampler2D sceneColor;
 ${front?`layout(location=0) out float outDepth;
 layout(location=1) out vec4 albedo;
 layout(location=2) out vec4 meta;`:'layout(location=0) out vec4 color;'}
@@ -99,23 +114,46 @@ const thicknessFragment=sphere()+`
   float w=pow(max(1.-d,0.),2.)*.28*smoothstep(0.,.65,phase);
   color=vec4(dye.yzw*w,w);
 }`;
+// Shared material response for fused surfaces and analytical spheres.
+const opticsBody=`
+  vec3 body=pigment*(.72+.45*diffuse);
+  vec3 rgb;
+  if(material==2){
+    rgb=mix(body*1.12,studio*mix(vec3(1.),max(pigment,vec3(.38)),.65),.64);
+    f*=.48;
+  }else if(material==3){
+    rgb=body*(1.10+.06*sin(19.*n.y+3.*sin(n.x*9.)));
+    spec*=.45;f*=.25;
+  }else{
+    float opacity=.54;
+    if(material==0){body=mix(body,vec3(.65,.90,1.),.08);opacity=.20;spec*=1.22;}
+    if(material==1){
+      body=mix(body,vec3(1.,.64,.18),.15);
+      through*=vec3(1.,.92,.78)*mix(vec3(1.),max(pigment,vec3(.3)),.38);
+    }
+    if(material==5){
+      opacity=.68;through*=mix(vec3(1.),max(pigment,vec3(.3)),.55);
+      spec+=.36*pow(max(dot(r,normalize(vec3(-.68,.22,.7))),0.),48.);
+    }
+    rgb=mix(through,body,mix(opacity+.12*min(1.,depth),.98,grain));
+    rgb+=body*(.28*edge+.22*max(0.,-dot(n,l)))*min(depth,1.);
+    if(material==4){rgb+=vec3(1.,.32,.035)*(.18*heat+.92*edge*edge);f*=.35;}
+  }
+  float sparkle=smoothstep(.35,1.,grain);
+  color=vec4(mix(rgb,studio,.75*f)+spec+(.72+1.35*sparkle)*glint+.15*edge*edge*sparkle,1.);
+}`;
 const liquidFragment=sphere()+`
   vec3 v=normalize(-center),l=normalize(vec3(-.53,.67,.48)),r=reflect(-v,n);
-  float f=pow(1.-clamp(dot(n,v),0.,1.),3.);
-  float spec=pow(max(0.,dot(n,normalize(l+v))),82.);
-  float glint=pow(max(0.,dot(r,normalize(vec3(.74,.3,.55)))),55.);
-  float light=max(0.,dot(n,l));vec3 p=dye.yzw;
+  float edge=1.-clamp(dot(n,v),0.,1.),f=pow(edge,3.);
+  float spec=.83*pow(max(0.,dot(n,normalize(l+v))),82.);
+  float glint=pow(max(0.,dot(r,normalize(vec3(.74,.3,.55)))),145.);
+  float diffuse=max(0.,dot(n,l)),heat=dye.x,depth=n.z;
+  vec3 pigment=dye.yzw;
   vec3 studio=mix(vec3(.13,.11,.14),vec3(.92,.96,1.),smoothstep(-.22,.12,r.y));
   studio+=.52*smoothstep(.91,.99,abs(r.x));
-  vec3 rgb=p*(.74+.31*light);
-  if(material==0)rgb=mix(rgb,vec3(.7,.91,1.),.36)+.45*f+.15*studio;
-  if(material==1)rgb=mix(rgb,vec3(1.,.48,.055),.42)+vec3(.32,.18,.025)*d;
-  if(material==2)rgb=mix(rgb,studio,.84);
-  if(material==3){rgb*=1.1+.09*sin(n.y*17.+sin(n.x*9.)*3.);spec*=.22;}
-  if(material==4)rgb+=vec3(1.,.32,.035)*(.19*dye.x+.72*d*d);
-  if(material==5){rgb+=p*(.31*d+.13*max(0.,-dot(n,l)))+vec3(1.,.68,.65)*(.25*f+.58*glint);}
-  color=vec4(rgb+spec*.83+studio*f*.26,1.);
-}`;
+  vec2 uv=gl_FragCoord.xy/vec2(540.,960.);
+  vec3 through=texture(sceneColor,clamp(uv-n.xy*refraction*vec2(1.,.5625),.002,.998)).rgb;
+`+opticsBody;
 
 const screenVertex=`#version 300 es
 out vec2 uv;
@@ -190,7 +228,7 @@ void main(){
   }
   vec4 thick=texture(thickTex,uv);
   vec3 front=texture(albedo,uv).rgb;
-  vec3 pigment=mix(front,thick.rgb/max(thick.a,.001),smoothstep(.001,.08,thick.a)*(1.-smoothstep(.55,.95,grain)));
+  vec3 pigment=mix(front,thick.rgb/max(thick.a,.001),.18*smoothstep(.001,.08,thick.a)*(1.-smoothstep(.45,.90,grain)));
   vec3 v=normalize(-p),l=normalize(vec3(-.53,.67,.48)),r=reflect(-v,n);
   float edge=1.-clamp(dot(n,v),0.,1.),f=.055+.945*pow(edge,3.5);
   float diffuse=max(dot(n,l),0.);
@@ -202,25 +240,14 @@ void main(){
   vec3 studio=mix(vec3(.14,.09,.08),vec3(.88,.94,1.),smoothstep(-.18,.18,r.y));
   studio+=vec3(1.,.85,.61)*.65*smoothstep(.92,.98,abs(r.x));
   float depth=min(2.5,.1+thick.a*1.35);
-  vec3 dye=pigment*(.72+.45*diffuse);
-  vec3 rgb;
-  if(material==2)rgb=mix(dye,studio,.91);
-  else if(material==3){rgb=dye*(1.12+.06*sin(19.*n.y+3.*sin(n.x*9.)));spec*=.3;glint*=.25;f*=.25;}
-  else{
+  vec3 through=vec3(0.);
+  if(material!=2&&material!=3){
     vec2 offset=-n.xy*vec2(1.,.5625)*refraction*(.65+min(depth,1.))*(1.-.85*grain);
     vec2 sampleUV=clamp(uv+offset,.002,.998);
     if(texture(sceneDepth,sampleUV).r<gl_FragDepth)sampleUV=uv;
-    vec3 through=texture(sceneColor,sampleUV).rgb*exp(-absorption*depth*1.05);
-    if(material==1||material==5)through*=mix(vec3(1.),max(pigment,vec3(.25)),.42);
-    float opacity=material==0?.18:material==5?.66:.34;
-    if(material==0)dye=mix(dye,vec3(.56,.85,1.),.27);
-    if(material==1)dye=mix(dye,vec3(1.,.47,.04),.47);
-    rgb=mix(through,dye,mix(opacity+.12*min(1.,depth),.98,grain));
-    rgb+=dye*(.28*edge+.22*max(0.,-dot(n,l)))*min(depth,1.);
-    if(material==4)rgb+=vec3(1.,.32,.035)*(.21*heat+.58*edge);
+    through=texture(sceneColor,sampleUV).rgb*exp(-absorption*depth*1.05);
   }
-  color=vec4(mix(rgb,studio,.85*f)+spec+.78*glint,1.);
-}`;
+`+opticsBody;
 
 // Hardware is batched by finish. Only the wheel model changes per tick.
 function hardware(){
@@ -323,7 +350,17 @@ function pipeline(gl:WebGL2RenderingContext,scene:Scene){
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
   }
-  texture(0);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,scene.foreground);
+  const modelMesh=scene.mesh3d;
+  const range=modelMesh?meshBounds(modelMesh.positions):{minY:2.36,height:.6};
+  gl.uniform2f(loc('meshYRange'),range.minY,range.height);
+  const hasTexture=Boolean(modelMesh?.textureRgba&&modelMesh.textureWidth&&modelMesh.textureHeight);
+  const useVColor=Boolean(modelMesh?.colors&&!hasTexture);
+  gl.uniform1i(loc('useVertexColor'),useVColor?1:0);
+  texture(0);
+  if(hasTexture)
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,modelMesh!.textureWidth!,modelMesh!.textureHeight!,0,gl.RGBA,gl.UNSIGNED_BYTE,modelMesh!.textureRgba as Uint8ClampedArray<ArrayBuffer>);
+  else if(useVColor)gl.texStorage2D(gl.TEXTURE_2D,1,gl.RGBA8,1,1);
+  else gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,scene.foreground);
   texture(1);gl.texStorage2D(gl.TEXTURE_2D,1,gl.R8,MASK_W,MASK_H);
   function vao(){const v=gl.createVertexArray();gl.bindVertexArray(v);return v;}
   function buffer(data:Float32Array){
@@ -336,9 +373,13 @@ function pipeline(gl:WebGL2RenderingContext,scene:Scene){
   }
   const parts=hardware(),gold=batch(parts.gold,0),stone=batch(parts.stone,1),rotor=batch(parts.rotor,0),glass=batch(parts.glass,3),floor=batch(parts.floor,4);
   const {width,height}=scene.meta,photo=vao();
-  const mesh=buildInflatedMesh(scene.foreground.getContext('2d')!.getImageData(0,0,width,height).data,width,height);
+  const mesh=modelMesh??buildInflatedMesh(scene.foreground.getContext('2d')!.getImageData(0,0,width,height).data,width,height);
+  if(useVColor){
+    gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,modelMesh!.colors as Uint8Array<ArrayBuffer>,gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(3);gl.vertexAttribPointer(3,4,gl.UNSIGNED_BYTE,true,0,0);
+  }else{gl.disableVertexAttribArray(3);gl.vertexAttrib4f(3,1,1,1,1);}
   buffer(mesh.positions);attr(0,3);buffer(mesh.normals);attr(1,3);buffer(mesh.uvs);attr(2,2);
-  const count=mesh.indices.length;gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,mesh.indices,gl.STATIC_DRAW);
+  const count=mesh.indices.length;gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,mesh.indices as Uint32Array<ArrayBuffer>,gl.STATIC_DRAW);
   const drops=vao(),particles=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,particles);
   for(let i=0;i<2;i++){attr(i,4,32,16*i);gl.vertexAttribDivisor(i,1);}
   const W=540,H=960,zero=new Float32Array(4);
@@ -347,9 +388,18 @@ function pipeline(gl:WebGL2RenderingContext,scene:Scene){
     const p=program(liquidVertex,fragment);
     const viewLoc=uniform(p,'view'),radiusLoc=uniform(p,'radius'),mat=uniform(p,'material');
     gl.useProgram(p);gl.uniformMatrix4fv(uniform(p,'projection'),false,projection);
+    const grain=uniform(p,'grain'),refraction=uniform(p,'refraction');
+    if(grain){
+      texture(2);gl.texStorage2D(gl.TEXTURE_2D,1,gl.RGBA8,W,H);
+      gl.uniform1i(uniform(p,'sceneColor'),2);
+    }
     return (frame:SimulationSnapshot,view:ReturnType<typeof lookAt>,radius:number)=>{
       gl.useProgram(p);gl.uniformMatrix4fv(viewLoc,false,view);gl.uniform1f(radiusLoc,radius);
       if(mat)gl.uniform1i(mat,materialIds.indexOf(frame.material));
+      if(grain){
+        gl.uniform1f(grain,frame.granularity);gl.uniform1f(refraction,materials[frame.material].refractionStrength);
+        gl.activeTexture(gl.TEXTURE2);gl.copyTexSubImage2D(gl.TEXTURE_2D,0,0,0,0,0,W,H);
+      }
       gl.bindVertexArray(drops);gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,frame.particleCount);
     };
   }

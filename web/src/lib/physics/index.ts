@@ -5,6 +5,7 @@ export * from './materials';
 export * from './sdf';
 export * from './pbf';
 export * from './inflate3d';
+export * from './glb3d';
 export * from './pbf3d';
 export * from './recipe';
 export * from './benchmark';

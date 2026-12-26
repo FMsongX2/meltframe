@@ -28,6 +28,7 @@
   "height": 576,
   "foregroundCoverage": 0.0982,
   "assets": {
+    "model": "/demos/espresso/model.glb",
     "photo": "/demos/espresso/photo.webp",
     "foreground": "/demos/espresso/foreground.png",
     "mask": "/demos/espresso/mask.png",

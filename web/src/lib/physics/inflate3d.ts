@@ -1,4 +1,6 @@
 import {PCG32} from './fixed';
+import {meshBounds,recomputeNormals} from './glb3d';
+import type {Mesh3DData} from './types';
 
 // Lower envelope of squared distance parabolas. A one-pixel exterior is
 // background as well, including for images with no transparent pixels.
@@ -134,4 +136,79 @@ export function sampleInflatedVolume3D(rgba:Uint8ClampedArray,width:number,heigh
     frontKey[n]=Math.max(0,Math.min(1,py/f.height+.023*Math.sin(24*x[n]+12*z[n])));
   }
   return {x,y,z,r,g,b,u,v,frontKey};
+}
+
+function silhouette(rgba:Uint8ClampedArray,w:number,h:number){
+  const mask=new Uint8Array(w*h);
+  for(let i=0;i<mask.length;i++)mask[i]=rgba[4*i+3];
+  return computeEdt2D(mask,w,h);
+}
+
+// Renormalize the five-tap kernel at cutout boundaries instead of bleeding in background.
+function smoothDepth(depth:Float32Array,edt:Float32Array,w:number,h:number){
+  const tmp=new Float32Array(depth.length);
+  function pass(src:Float32Array,dst:Float32Array,stride:number,size:number){
+    for(let i=0;i<depth.length;i++)if(edt[i]){
+      const coord=Math.floor(i/stride)%size;
+      let sum=0,total=0;
+      for(let j=Math.max(-2,-coord);j<=Math.min(2,size-1-coord);j++){
+        const k=i+j*stride;if(!edt[k])continue;
+        const weight=j===0?6:Math.abs(j)===1?4:1;
+        sum+=weight*src[k];total+=weight;
+      }
+      dst[i]=sum/total;
+    }
+  }
+  pass(depth,tmp,1,w);pass(tmp,depth,w,h);
+}
+
+export function estimatePhotometricDepth(rgba:Uint8ClampedArray,width:number,height:number):Float32Array{
+  const edt=silhouette(rgba,width,height),depth=new Float32Array(edt.length);
+  let peak=1;
+  for(let i=0;i<edt.length;i++)if(edt[i]){
+    peak=Math.max(peak,edt[i]);
+    depth[i]=(.2126*rgba[4*i]+.7152*rgba[4*i+1]+.0722*rgba[4*i+2])/255;
+  }
+  smoothDepth(depth,edt,width,height);
+  for(let i=0;i<edt.length;i++)if(edt[i]){
+    const radial=edt[i]/peak;
+    depth[i]=.65*radial+.35*(.7*depth[i]+.3*Math.sqrt(radial));
+  }
+  return depth;
+}
+
+export function buildSculptedMeshFromDepth(rgba:Uint8ClampedArray,depthMap:Float32Array,width:number,height:number,gridStep=3,source:'neural-depth'|'photometric-3d'='neural-depth'):Mesh3DData{
+  if(depthMap.length!==width*height)throw new Error('Depth map dimensions do not match the cutout');
+  // Reuse the paired vertices, split diagonal corners, winding and foreground UVs.
+  const mesh=buildInflatedMesh(rgba,width,height,gridStep),{positions,uvs,indices}=mesh;
+  const edt=silhouette(rgba,width,height),depth=new Float32Array(edt.length);
+  let count=0,peak=1;
+  for(let i=0;i<edt.length;i++)if(edt[i]){
+    peak=Math.max(peak,edt[i]);
+    if(Number.isFinite(depthMap[i]))depth[count++]=depthMap[i];
+  }
+  if(!count)throw new Error('No finite foreground depth');
+  depth.subarray(0,count).sort();
+  const lo=depth[Math.floor(.05*(count-1))],hi=depth[Math.ceil(.95*(count-1))];
+  for(let i=0;i<depth.length;i++)if(edt[i]){
+    depth[i]=hi>lo&&Number.isFinite(depthMap[i])?Math.max(0,Math.min(1,(depthMap[i]-lo)/(hi-lo))):.5;
+  }
+  smoothDepth(depth,edt,width,height);
+  const {minX,maxX,minY,maxY}=meshBounds(positions),scale=Math.min(.66/(maxX-minX),.58/(maxY-minY));
+  const rimWidth=Math.max(1,peak*.32),baseHalf=.055,relief=.17;
+  const vertexCount=positions.length/3,colors=new Uint8Array(vertexCount*4);
+  let low=Infinity,high=-Infinity;
+  for(let i=0;i<vertexCount;i+=2){
+    const k=3*i,x=Math.min(width-1,Math.floor(uvs[2*i]*width+1e-4)),y=Math.min(height-1,Math.floor(uvs[2*i+1]*height+1e-4));
+    const p=y*width+x,taper=Math.pow(Math.min(1,edt[p]/rimWidth),.45);
+    positions[k]=positions[k+3]=positions[k]*scale;
+    positions[k+1]=positions[k+4]=2.38+(positions[k+1]-minY)*scale;
+    positions[k+2]=(baseHalf+relief*depth[p])*taper;
+    positions[k+5]=-(baseHalf*.78+.32*relief*depth[p])*taper;
+    low=Math.min(low,positions[k+5]);high=Math.max(high,positions[k+2]);
+    for(let j=0;j<4;j++)colors[4*i+j]=colors[4*i+j+4]=rgba[4*p+j];
+  }
+  for(let i=2;i<positions.length;i+=3)positions[i]-=(low+high)/2;
+  recomputeNormals(mesh);
+  return {...mesh,colors,textureRgba:rgba,textureWidth:width,textureHeight:height,source,vertexCount,triangleCount:indices.length/3};
 }

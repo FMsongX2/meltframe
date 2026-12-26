@@ -1,10 +1,11 @@
 import {CASCADE3D_SPEC,bowlFloorY,bowlMaxR,courseIds} from './courses';
 import {SCALE as S,fromFloat as q,clampInt,sha256HexSync} from './fixed';
 import {sampleInflatedVolume3D} from './inflate3d';
+import {sampleMeshVolume3D} from './glb3d';
 import {materials,materialIds} from './materials';
 import {MASK_W,MASK_H} from './pbf';
 import {insertEvent} from './recipe';
-import type {AudioTelemetry,EngineOptions,MaterialId,MeltRecipe,Point,RecipeEvent,Wave} from './types';
+import type {AudioTelemetry,ColorMode,EngineOptions,MaterialId,MeltRecipe,Point,RecipeEvent,Wave} from './types';
 import {defaultOrbit,fov} from '../renderer/mat4';
 
 const {cradle,chutes,wheel,pegs,bowl}=CASCADE3D_SPEC;
@@ -29,6 +30,11 @@ export class PbfEngine3D {
   get totalImpacts(){return this.audio.totalImpacts;}
   tick=0;wheelAngle=0;wheelOmega=0;meltFrontY=1;activeFluidCount=0;meltedRatio=0;
   material:MaterialId;
+  colorMode:ColorMode;
+  private readonly coreRgba:Uint32Array;
+  private readonly coreDepth:Uint8Array;
+  readonly meshMinY:number;
+  readonly meshHeight:number;
   private gravity:Point;private wave:Wave;private progress=0;private nextEvent=0;
   private readonly front:Float32Array;private readonly top:number;
   private readonly steps:number;
@@ -39,7 +45,8 @@ export class PbfEngine3D {
   private torque=0;
   private readonly holes=new Uint8Array(MASK_W*MASK_H);
   granularity=0;
-  constructor({recipe,rgba,meta,particleCount=3200,seed=42,material='jelly',granularity=0}:EngineOptions){
+  constructor({recipe,rgba,meta,particleCount=3200,seed=42,material='jelly',granularity=0,mesh3d,colorMode='pigment'}:EngineOptions){
+    this.colorMode=colorMode;
     this.recipe=recipe?{...recipe,events:recipe.events.slice()}:{version:2,course:this.course,engine:'pbf-q16-v1',seed,particleCount,ticks:0,material,gravity:[0,980],wave:{active:false,duration:240},lightDirection:meta.lightDirection,ledges:[],scene:meta.id,events:[]};
     this.material=this.recipe.material;this.gravity=this.recipe.gravity;this.wave=this.recipe.wave;
     if(!recipe&&granularity)this.queueEvent({tick:0,type:'granularity',granularity:clampInt(granularity,0,255)});
@@ -50,11 +57,19 @@ export class PbfEngine3D {
     this.temperature=new Uint16Array(n);this.phase=new Uint16Array(n);this.rgba=new Uint32Array(n);this.particleId=new Uint32Array(n);
     this.order=ints();this.neighbours=new Int32Array(n*STRIDE);this.sizes=new Uint8Array(n);
     this.lambda=ints();this.dx=ints();this.dy=ints();this.dz=ints();
-    const cloud=sampleInflatedVolume3D(rgba,meta.width,meta.height,n,this.recipe.seed);
-    this.front=cloud.frontKey;let top=2.38;
+    const mesh=mesh3d?sampleMeshVolume3D(mesh3d,n,this.recipe.seed):undefined;
+    const cloud=mesh??sampleInflatedVolume3D(rgba,meta.width,meta.height,n,this.recipe.seed);
+    this.meshMinY=mesh?.minY??2.36;this.meshHeight=mesh?.height??.6;
+    this.coreRgba=new Uint32Array(n);this.coreDepth=mesh?.coreDepth??new Uint8Array(n);
+    this.front=cloud.frontKey;let top=this.meshMinY+.02;
     for(let i=0;i<n;i++){
       this.restX[i]=this.px[i]=this.x[i]=q(cloud.x[i]);this.restY[i]=this.py[i]=this.y[i]=q(cloud.y[i]);this.restZ[i]=this.pz[i]=this.z[i]=q(cloud.z[i]);
       this.particleId[i]=i;this.rgba[i]=cloud.r[i]|cloud.g[i]<<8|cloud.b[i]<<16|0xff000000;
+      if(mesh)this.coreRgba[i]=mesh.coreR[i]|mesh.coreG[i]<<8|mesh.coreB[i]<<16|0xff000000;
+      else{
+        this.coreDepth[i]=Math.round(255*Math.max(0,1-Math.abs(cloud.z[i])/.22));
+        this.coreRgba[i]=Math.round(.32*cloud.r[i]+.68*248)|Math.round(.32*cloud.g[i]+.68*211)<<8|Math.round(.32*cloud.b[i]+.68*136)<<16|0xff000000;
+      }
       top=Math.max(top,cloud.y[i]);
     }
     this.top=top;
@@ -82,8 +97,10 @@ export class PbfEngine3D {
       if(e.type==='torch'){
         this.temperature[i]=Math.min(MAX,this.temperature[i]+weight*e.heat);
         if(this.temperature[i]>materials[this.material].meltThreshold){
-          const u=Math.floor((this.restX[i]/S+.35)*MASK_W/.7),v=Math.floor((this.restY[i]/S-2.36)*MASK_H/.6);
-          for(let j=-3;j<=3;j++)for(let k=-3;k<=3;k++)if(j*j+k*k<=10&&u+k>=0&&u+k<MASK_W)this.holes[(v+j)*MASK_W+u+k]=255;
+          const u=clampInt((this.restX[i]/S+.35)*MASK_W/.7,0,MASK_W-1);
+          const v=clampInt((this.restY[i]/S-this.meshMinY)*MASK_H/this.meshHeight,0,MASK_H-1);
+          for(let j=Math.max(-3,-v);j<=Math.min(3,MASK_H-1-v);j++)
+            for(let k=Math.max(-3,-u);k<=Math.min(3,MASK_W-1-u);k++)if(j*j+k*k<=10)this.holes[(v+j)*MASK_W+u+k]=255;
         }
       }else if(this.phase[i]){
         const gain=weight*S/(60000*this.steps);
@@ -94,7 +111,8 @@ export class PbfEngine3D {
   private thermal(){
     const m=materials[this.material];
     if(this.wave.active)this.progress=Math.min(1,this.progress+1/Math.max(1,this.wave.duration));
-    if(this.progress)this.meltFrontY=Math.max(0,(this.top-2.36+.018-this.progress*(this.top-2.36+.018))/.6);
+    const span=this.top-this.meshMinY+.018;
+    if(this.progress)this.meltFrontY=Math.max(0,(span-this.progress*span)/this.meshHeight);
     let active=0,sum=0;
     for(let i=0;i<this.count;i++){
       if(this.progress&&this.front[i]<=this.progress+1e-9)this.temperature[i]=MAX;
@@ -287,7 +305,24 @@ export class PbfEngine3D {
     for(let i=0;i<this.count;i++){
       const k=i*8,c=this.rgba[i];out[k]=this.x[i]/S;out[k+1]=this.y[i]/S;out[k+2]=this.z[i]/S;
       out[k+3]=this.phase[i]/MAX;out[k+4]=this.temperature[i]/MAX;
-      out[k+5]=(c&255)/255;out[k+6]=((c>>>8)&255)/255;out[k+7]=((c>>>16)&255)/255;
+      let from=c,to=c,t=0;
+      if(this.colorMode==='shell_core'){
+        to=this.coreRgba[i];t=this.coreDepth[i]/255;
+        if(this.coreDepth[i]>110)t=.45+.55*t;
+      }else if(this.colorMode==='thermal'){
+        const speed=Math.hypot(this.vx[i],this.vy[i],this.vz[i])/S,phase=this.phase[i];
+        // The solver retains heat for replay. Cool only the displayed pigment at the bowl.
+        const temp=out[k+4]*Math.max(0,Math.min(1,(out[k+1]-bowl.height)/.7));
+        const glow=Math.max(0,Math.min(1,temp*.6+(phase>0&&phase<56000?.85*(1-phase/56000):0)+Math.min(.45,speed*9)));
+        t=glow*3;
+        if(t<1)to=0x24aaff;
+        else if(t<2){from=0x24aaff;to=0x1f4bff;t-=1;}
+        else{from=0x1f4bff;to=0xa8f2ff;t-=2;}
+      }
+      for(let j=0;j<3;j++){
+        const a=(from>>>(8*j))&255,b=(to>>>(8*j))&255;
+        out[k+5+j]=(a+(b-a)*t)/255;
+      }
     }
     mask?.set(this.holes);return this.meltFrontY;
   }

@@ -28,6 +28,7 @@
   "height": 576,
   "foregroundCoverage": 0.0883,
   "assets": {
+    "model": "/demos/toy/model.glb",
     "photo": "/demos/toy/photo.webp",
     "foreground": "/demos/toy/foreground.png",
     "mask": "/demos/toy/mask.png",

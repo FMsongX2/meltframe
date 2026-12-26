@@ -10,7 +10,8 @@ function frame(stepMs:number,buffers?:Buffers){
   else{engine.fillRenderBuffer(particles,mask);radius=engine.h/SCALE/1024;}
   const now=performance.now();
   if(!size)size=encodeRecipe(engine.recipe).length;
-  port.postMessage({type:'frame',granularity:previewGranularity/255,course:engine.course,is3d:engine instanceof PbfEngine3D,meltFrontY,wheelAngle:engine.wheelAngle,wheelOmega:engine.wheelOmega,audio:engine.audio,particles,mask,tick:engine.tick,particleCount:engine.count,meltedRatio:engine.meltedRatio,activeFluidCount:engine.activeFluidCount,material:engine.material,recipeBytes:size,stepMs,fps:last&&playing?1000/(now-last):0,radius},[particles.buffer,mask.buffer]);
+  port.postMessage({type:'frame',colorMode:engine instanceof PbfEngine3D?engine.colorMode:undefined,
+    granularity:previewGranularity/255,course:engine.course,is3d:engine instanceof PbfEngine3D,meltFrontY,wheelAngle:engine.wheelAngle,wheelOmega:engine.wheelOmega,audio:engine.audio,particles,mask,tick:engine.tick,particleCount:engine.count,meltedRatio:engine.meltedRatio,activeFluidCount:engine.activeFluidCount,material:engine.material,recipeBytes:size,stepMs,fps:last&&playing?1000/(now-last):0,radius},[particles.buffer,mask.buffer]);
   last=now;
 }
 function queue(event:RecipeEvent){engine.queueEvent(event);size=0;}
@@ -44,6 +45,10 @@ self.onmessage=({data:m}:MessageEvent<WorkerInput>)=>{
         if(n)previewGranularity=engine.granularity;
         frame((performance.now()-start)/Math.max(1,n),m.buffers);break;
       }
+      case 'setColorMode':
+        if(engine instanceof PbfEngine3D)options.colorMode=engine.colorMode=m.colorMode;
+        if(!playing)frame(0);
+        break;
       case 'setGranularity':{
         const granularity=Math.max(0,Math.min(255,Math.round(m.granularity)));
         queue({tick,type:'granularity',granularity});previewGranularity=granularity;

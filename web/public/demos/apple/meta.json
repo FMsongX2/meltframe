@@ -28,6 +28,7 @@
   "height": 576,
   "foregroundCoverage": 0.0889,
   "assets": {
+    "model": "/demos/apple/model.glb",
     "photo": "/demos/apple/photo.webp",
     "foreground": "/demos/apple/foreground.png",
     "mask": "/demos/apple/mask.png",
