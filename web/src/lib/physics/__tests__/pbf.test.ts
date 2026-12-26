@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
   decodeRecipe, encodeRecipe, fromFloat, LedgeField, materialIds, PbfEngine,
-  recipeFromBase64Url, recipeHashHex, recipeToBase64Url, SCALE,
+  recipeFromBase64Url, recipeHashHex, recipeToBase64Url, runCoreBenchmark, SCALE,
   type DemoMeta, type MaterialId, type RecipeEvent,
 } from '..';
 
@@ -41,6 +41,23 @@ function pigment(engine: PbfEngine) {
 }
 
 describe('PBF invariants', () => {
+  it('conserves every benchmark pigment, catches shelf crossings and replays the binary recipe', () => {
+    const report = runCoreBenchmark();
+    console.log(JSON.stringify(report));
+    expect(report.conservation.map(row => row.material)).toEqual(materialIds);
+    for (const row of report.conservation) {
+      expect(row).toMatchObject({ particleConservationPct: 100, pigmentConservationPct: 100, nanOrOutOfBounds: 0, wallEscapes: 0 });
+    }
+    expect(report.stress.shelfContacts).toBeGreaterThan(0);
+    expect(report.stress).toMatchObject({ ledgeTunnelingCount: 0, extremeNanCount: 0, wallEscapes: 0 });
+    expect(report.determinism.allMatched).toBe(true);
+    expect(report.determinism.checkpoints.map(c => c.tick)).toEqual([60, 120, 240]);
+    for (const { original, replay } of report.determinism.checkpoints) {
+      expect(original).toMatch(/^[a-f0-9]{64}$/);
+      expect(replay).toBe(original);
+    }
+  });
+
   it.each(materialIds)('conserves all particles and pigment for 240 ticks: %s', material => {
     const engine = melting(material);
     const sum = pigment(engine), colors = engine.rgba.slice();

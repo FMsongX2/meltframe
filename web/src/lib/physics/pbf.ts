@@ -7,13 +7,20 @@ import type {EngineOptions,MaterialId,MeltRecipe,Point,RecipeEvent,RGB,Wave} fro
 const Q=4096, MAX=65535, STRIDE=36;
 export const MASK_W=128,MASK_H=96;
 // Dimensionless kernels in Q12. Spiky stores gradient magnitude divided by radius.
-const poly=new Int32Array(Q),spiky=new Int32Array(Q),corr=new Int32Array(Q);
+// Index Q is the zero-weight sentinel for candidates that leave the kernel.
+const poly=new Int32Array(Q+1),spiky=new Int32Array(Q),corr=new Int32Array(Q+1);
 for(let i=0;i<Q;i++){
   const r=Math.sqrt(Math.max(1,i)/Q);
   poly[i]=Math.round(Q*(1-i/Q)**3);spiky[i]=Math.round(Q*(1-r)**2/r);
   corr[i]=Math.round(Q*(1-i/Q)**12);
 }
 const mix=(v:number)=>{v=Math.imul(v^(v>>>16),0x7feb352d);v=Math.imul(v^(v>>>15),0x846ca68b);return (v^(v>>>16))>>>0;};
+
+// Parabolic sine approximation, one turn per 65536 units, independent of libm.
+function column(angle:number){
+  const t=angle&32767;
+  return Math.trunc(t*(32768-t)/65536)*(angle&32768?-1:1);
+}
 
 export class PbfEngine {
   readonly count:number;readonly worldW:number;readonly worldH:number;readonly h:number;
@@ -35,7 +42,7 @@ export class PbfEngine {
     this.worldW=width*scale;this.worldH=height*scale;
     const n=this.count=recipe?.particleCount??particleCount;
     if(!Number.isInteger(n)||n<1||n>65535)throw new Error('Invalid particle count');
-    this.recipe=recipe?{...recipe,events:recipe.events.slice()}:{version:1,engine:'pbf-q16-v1',seed,particleCount:n,ticks:0,material,gravity:[0,980],wave:{active:false,duration:160},lightDirection:meta.lightDirection.map(x=>Math.round(x*127)/127) as RGB,ledges:quantizeLedges(meta.ledges),scene:meta.id,events:[]};
+    this.recipe=recipe?{...recipe,events:recipe.events.slice()}:{version:1,engine:'pbf-q16-v1',seed,particleCount:n,ticks:0,material,gravity:[0,980],wave:{active:false,duration:240},lightDirection:meta.lightDirection.map(x=>Math.round(x*127)/127) as RGB,ledges:quantizeLedges(meta.ledges),scene:meta.id,events:[]};
     this.material=this.recipe.material;this.wave=this.recipe.wave;this.gravity=this.recipe.gravity;
     this.field=new LedgeField(this.worldW,this.worldH,this.recipe.ledges);
     const ints=()=>new Int32Array(n),shorts=()=>new Uint16Array(n);
@@ -65,8 +72,10 @@ export class PbfEngine {
           this.x[id]=this.restX[id]=fromFloat(x*scale);this.y[id]=this.restY[id]=fromFloat(y*scale);
           this.sourceU[id]=Math.round(x/width*MAX);this.sourceV[id]=Math.round(y/height*MAX);
           this.rgba[id]=rgba[p]|rgba[p+1]<<8|rgba[p+2]<<16|rgba[p+3]<<24;this.particleId[id]=id;
-          const noise=(mix(salt+Math.floor(x/24)+1024*Math.floor(y/32))&255)-128;
-          this.front[id]=clampInt((y-top)/(bottom-top)*55000+noise*42+(bits&2047),0,MAX);
+          const u=Math.trunc((x-left)*MAX/(right-left)),v=Math.trunc((y-top)*MAX/(bottom-top));
+          const ribbons=2*column(4*u+salt)+column(7*u+(salt>>>8))+column(11*u+(salt>>>16));
+          const sides=Math.max(0,Math.abs(u-32768)-22000);
+          this.front[id]=clampInt(4500+v*.78+ribbons-sides+(bits&2047)-1024,0,59000);
           const cell=Math.floor(y/height*MASK_H)*MASK_W+Math.floor(x/width*MASK_W);
           this.maskCell[id]=cell;this.maskCount[cell]++;id++;
         }
@@ -79,7 +88,8 @@ export class PbfEngine {
     this.columns=Math.floor(fromFloat(this.worldW)/this.h)+3;this.rows=Math.floor(fromFloat(this.worldH)/this.h)+3;
     const cells=this.columns*this.rows;
     this.cellCounts=new Uint32Array(cells);this.cellOffsets=new Uint32Array(cells+1);this.cellCursor=new Uint32Array(cells);this.sortedIds=new Uint32Array(n);
-    this.neighbors(true);
+    this.buildGridAndNeighbors();
+    this.evaluateDensityAndLambda(true);
     const interior=this.density.slice().sort();this.rho0=interior[Math.floor(n*.68)];
     for(let i=0;i<n;i++)if(this.density[i]<this.rho0*.8)this.front[i]=Math.max(0,this.front[i]-5500);
   }
@@ -117,7 +127,7 @@ export class PbfEngine {
       }
     }
   }
-  private neighbors(all=false){
+  private buildGridAndNeighbors(){
     const {x,y,h,count,columns,cellCounts,cellOffsets,cellCursor,cell,sortedIds}=this;
     cellCounts.fill(0);
     for(let i=0;i<count;i++){
@@ -127,23 +137,39 @@ export class PbfEngine {
     for(let c=0;c<cellCounts.length;c++){cellCursor[c]=cellOffsets[c]=offset;offset+=cellCounts[c];}
     cellOffsets[cellCounts.length]=offset;
     for(let i=0;i<count;i++)sortedIds[cellCursor[cell[i]]++]=i;
-    for(let i=0;i<count;i++){
-      if(!all&&!this.phase[i]){this.lambda[i]=0;continue;}
-      let rho=Q,sx=0,sy=0,sum=0,k=i*STRIDE;
-      const limit=k+STRIDE;
-      // Each row of three adjacent cells is contiguous in counting-sort order.
-      for(let c=cell[i]-columns;c<=cell[i]+columns&&k<limit;c+=columns){
-        const end=cellOffsets[c+2];
-        for(let p=cellOffsets[c-1];p<end&&k<limit;p++){
-          const j=sortedIds[p];if(j===i)continue;
-          const rx=Math.trunc((x[i]-x[j])*Q/h),ry=Math.trunc((y[i]-y[j])*Q/h);
-          const d=Math.trunc((rx*rx+ry*ry)/Q);if(d>=Q)continue;
-          const a=Math.trunc(rx*spiky[d]/Q),b=Math.trunc(ry*spiky[d]/Q);
-          this.ids[k]=j;this.gx[k]=a;this.gy[k]=b;this.kernel[k++]=d;
-          sx+=a;sy+=b;sum+=Math.trunc((a*a+b*b)*this.phase[j]/MAX);rho+=poly[d];
+    const {degree,ids}=this,radius2=h*h;
+    degree.fill(0);
+    // Visit each pair once in stable cell order: remaining row, then row below.
+    for(let p=0;p<count;p++){
+      const i=sortedIds[p],c=cell[i],xi=x[i],yi=y[i];
+      for(let row=c;row<=c+columns;row+=columns){
+        const end=cellOffsets[row+2];
+        for(let q=row===c?p+1:cellOffsets[row-1];q<end;q++){
+          const j=sortedIds[q],dx=xi-x[j],dy=yi-y[j];
+          if(dx*dx+dy*dy>=radius2)continue;
+          if(degree[i]<STRIDE)ids[i*STRIDE+degree[i]++]=j;
+          if(degree[j]<STRIDE)ids[j*STRIDE+degree[j]++]=i;
         }
       }
-      this.degree[i]=k-i*STRIDE;this.density[i]=rho;
+    }
+  }
+  private evaluateDensityAndLambda(all:boolean){
+    const {x,y,h,count,phase,ids,degree,kernel,gx,gy}=this;
+    for(let i=0;i<count;i++){
+      if(!all&&!phase[i])continue;
+      let rho=Q,sx=0,sy=0,sum=0;
+      for(let k=i*STRIDE,end=k+degree[i];k<end;k++){
+        const j=ids[k],rx=Math.trunc((x[i]-x[j])*Q/h),ry=Math.trunc((y[i]-y[j])*Q/h);
+        const d=(rx*rx+ry*ry)>>>12;
+        if(d>=Q){kernel[k]=Q;gx[k]=gy[k]=0;continue;}
+        kernel[k]=d;rho+=poly[d];
+        if(!phase[i])continue;
+        const a=Math.trunc(rx*spiky[d]/Q),b=Math.trunc(ry*spiky[d]/Q);
+        gx[k]=a;gy[k]=b;
+        sx+=a;sy+=b;sum+=Math.trunc((a*a+b*b)*phase[j]/MAX);
+      }
+      this.density[i]=rho; // Self contribution is always at least Q.
+      if(!phase[i]){this.lambda[i]=0;continue;}
       // Compression-only constraint; regularization bounds free surface corrections.
       const denom=Q*Q+sum+Math.trunc((sx*sx+sy*sy)*this.phase[i]/MAX);
       this.lambda[i]=clampInt((rho-this.rho0)*Q*Q/denom,0,Q/3);
@@ -152,7 +178,7 @@ export class PbfEngine {
   private thermal(){
     const m=materials[this.material],front=Math.trunc((this.tick-this.start)*MAX/Math.max(1,this.wave.duration));
     const diffusivity=Math.round(m.thermalDiffusion*Q);
-    this.neighbors(true);let melted=0,active=0;
+    let melted=0,active=0;
     for(let i=0;i<this.count;i++){
       let delta=0;const t=this.temperature[i];
       for(let k=i*STRIDE,end=k+this.degree[i];k<end;k++)delta+=(this.temperature[this.ids[k]]-t)*poly[this.kernel[k]];
@@ -169,14 +195,16 @@ export class PbfEngine {
     const ax=Math.round(this.gravity[0]*SCALE/14400),ay=Math.round(this.gravity[1]*SCALE/14400),limit=Math.floor(.4*h);
     const drag=Q-Math.round(m.viscosity*m.viscosity*290),tensile=Math.round(m.tensileK*Q),cohesion=Math.round(m.cohesion*Q),viscosity=Math.round(m.viscosity*Q);
     for(let i=0;i<count;i++){
-      if(!phase[i]){x[i]=this.restX[i];y[i]=this.restY[i];vx[i]=vy[i]=0;continue;}
+      if(!phase[i]){x[i]=this.restX[i];y[i]=this.restY[i];vx[i]=vy[i]=this.lambda[i]=0;continue;}
       px[i]=x[i];py[i]=y[i];
       x[i]+=Math.trunc((Math.trunc(vx[i]*drag/Q)+ax)*phase[i]/MAX);
       y[i]+=Math.trunc((Math.trunc(vy[i]*drag/Q)+ay)*phase[i]/MAX);
       this.constrain(i,limit);
     }
+    this.buildGridAndNeighbors();
     for(let pass=0;pass<3;pass++){
-      this.neighbors();
+      // Solids only need weights for heat diffusion, not pressure corrections.
+      this.evaluateDensityAndLambda(pass===2);
       for(let i=0;i<count;i++)if(phase[i]){
         let sx=0,sy=0;
         for(let k=i*STRIDE,end=k+this.degree[i];k<end;k++){

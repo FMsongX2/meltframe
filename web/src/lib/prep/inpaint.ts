@@ -33,11 +33,17 @@ export function reconstructCleanPlate(rgba:Uint8ClampedArray,mask:Uint8Array,w:n
         const i=queue[pass?p:known+n-1-p],x=i%w,y=Math.floor(i/w);
         const a=x>=step?i-step:i,b=x+step<w?i+step:i,d=y>=step?i-step*w:i,e=y+step<h?i+step*w:i;
         seed=(Math.imul(seed,1664525)+1013904223)>>>0;
-        const nearby=donor[i]+(seed%7)-3+(((seed>>>8)%7)-3)*w;
+        const dx=seed%7-3,dy=(seed>>>8)%7-3;
+        const nx=x+dx,ny=y+dy;
+        let nearby=donor[i];
+        if(step===1&&nx>=0&&nx<w&&ny>=0&&ny<h){
+          const sample=ny*w+nx;
+          if(depth[sample]===-1)nearby=sample;
+        }
         for(let c=0;c<3;c++){
           const j=4*i+c;
           const horizontal=out[a*4+c]+out[b*4+c],vertical=out[d*4+c]+out[e*4+c];
-          const detail=step===1&&depth[nearby]===-1?rgba[nearby*4+c]-rgba[donor[i]*4+c]:0;
+          const detail=nearby===donor[i]?0:rgba[nearby*4+c]-rgba[donor[i]*4+c];
           out[j]=(horizontal*3+vertical*2+2*out[j])/12+detail*.09;
         }
       }

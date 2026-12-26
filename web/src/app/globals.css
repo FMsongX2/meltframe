@@ -32,3 +32,32 @@ dialog{margin:auto;width:min(980px,95%)}dialog::backdrop{background:#000b;backdr
 @media(max-width:1020px){.tag{display:none}.workspace{gap:14px;grid-template-columns:minmax(0,1fr) 245px}.rail{padding:15px}.transport button{font-size:12px;padding:9px 7px}}
 @media(max-width:800px){.workspace{display:flex;flex-direction:column}.workbench,.rail{width:100%}.nav{flex-wrap:wrap;height:auto;gap:10px;padding:12px 0}.upload{margin-left:auto}.camera{display:flex}nav{order:4;width:100%;justify-content:center}.scenes h1{display:none}.scenes{margin:16px 0;justify-content:center}.materials{grid-template-columns:repeat(5,1fr);gap:3px}.materials button{flex-direction:column;padding:8px 0;font-size:11px;gap:8px;text-align:center}.materials small{display:none}.tools button{flex-direction:row}.gravity button{height:54px;width:54px}.melt{font-size:14px;padding:11px 16px}.stage{border-radius:12px}.transport{margin:12px 0}.hud{padding-top:8px;gap:5px;font-size:10px}.hud span{order:3;width:100%}.previews{gap:6px}.previews h3{font-size:10px;letter-spacing:0}.previews canvas{max-height:none}}
 @media(max-width:520px){.brand{font-size:14px;gap:4px}.nav{gap:7px}.nav button{padding:9px;font-size:12px}.scenes button{font-size:11px;padding:4px 7px 4px 4px;gap:5px}.scenes button span{width:23px;height:23px}.controls{gap:5px}.transport button{flex:auto;font-size:11px}.materials button{font-size:10px}.rail{padding:13px}.materials{margin-bottom:14px;padding-bottom:12px}.rail p{margin-bottom:5px}.gravity{margin-top:10px;padding-top:10px}.tools{margin:10px 0}}
+.bench{max-width:1000px;padding:32px 0 60px}
+.bench .row{flex-wrap:wrap;gap:14px}
+.bench p{margin-top:6px;font-size:13px}
+.bench section{margin-top:22px;background:#121215;border:1px solid var(--line);border-radius:18px;padding:26px}
+.bench h3,.metrics b{color:var(--gold)}
+.bench h2{margin-top:6px}
+.bench table{width:100%;margin-top:18px;text-align:right;font-variant-numeric:tabular-nums}
+.bench th,.bench td{padding:12px 0;border-bottom:1px solid var(--line)}
+.bench th:first-child{text-align:left;text-transform:capitalize}
+.bench thead{color:var(--muted);font-size:12px}
+.bench strong{display:inline-block;padding:3px 6px;border-radius:6px;font:600 11px var(--font-mono)}
+.pass{color:#8ae5be;background:#14352c}.fail{color:#ffa09a;background:#4c2021}
+.metrics,.stress,.proof>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:18px}
+.metrics>div{background:#1b1b20;border-radius:12px;padding:16px}
+.metrics b{display:block;font-size:24px}
+.proof{margin-top:18px;padding-top:14px;border-top:1px solid var(--line)}
+.proof>div{margin-top:8px}
+.proof code{overflow-wrap:anywhere;color:#c3c1ca;font:12px/1.6 var(--font-mono)}
+.scaling{margin:22px auto 0;width:min(100%,700px);fill:currentColor;font:12px var(--font-mono)}
+.scaling text{paint-order:stroke;stroke:#121215;stroke-width:3px}
+@media(max-width:520px){
+  .scenes .controls{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;max-width:100%}
+  .scenes button{flex:none;white-space:nowrap}
+  .bench{padding-top:20px}.bench section{padding:14px}.bench h2{font-size:20px}
+  .bench table,.bench thead{font-size:11px}.bench th:first-child{width:19%}
+  .bench strong{font-size:10px;padding:2px 4px}
+  .metrics,.proof>div{gap:10px}.metrics>div{font-size:12px;padding:10px}.metrics b{font-size:18px}
+  .stress{grid-template-columns:1fr}.proof code{font-size:11px}
+}

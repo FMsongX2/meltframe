@@ -19,6 +19,18 @@ function square(background: number[]) {
 }
 
 describe('photo preparation', () => {
+  it('never borrows texture across opposite edges of a masked image', () => {
+    for (const edge of [0, w - 1]) {
+      const rgba = new Uint8ClampedArray(w * h * 4), mask = new Uint8Array(w * h);
+      for (let y = 0; y < h; y++) {
+        mask[index(edge, y)] = 255;
+        rgba[4 * index(w - 1 - edge, y)] = 255;
+      }
+      const plate = reconstructCleanPlate(rgba, mask, w, h);
+      for (let y = 0; y < h; y++) expect(plate[4 * index(edge, y)]).toBe(0);
+    }
+  });
+
   it('isolates a centered red square and allows local erase and add strokes', () => {
     const { rgba, mask: truth } = square([155, 155, 155, 255]);
     rgba.set([240, 0, 0, 255], index(4, 4) * 4);

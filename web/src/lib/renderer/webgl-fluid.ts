@@ -12,7 +12,15 @@ uniform sampler2D a,b,c,d;
 layout(location=0) out vec4 color;
 `;
 // All intermediates use row zero as photographic top. Only the display pass flips Y.
-const base=header+`void main(){vec4 f=texture(b,uv);color=vec4(mix(texture(a,uv).rgb,f.rgb,f.a*texture(c,uv).r),1.);}`;
+const base=header+`
+float solid(vec2 p){return texture(b,p).a*texture(c,p).r;}
+void main(){
+ vec4 f=texture(b,uv);
+ float solidAlpha=f.a*texture(c,uv).r;
+ float contactShadow=(solid(uv-vec2(.004,.012))+solid(uv-vec2(.008,.020))+solid(uv-vec2(.002,.006)))/3.;
+ vec3 plate=texture(a,uv).rgb*(1.-.18*contactShadow*(1.-solidAlpha));
+ color=vec4(mix(plate,f.rgb,solidAlpha),1.);
+}`;
 const vertex=`#version 300 es
 layout(location=0) in vec4 particle;
 layout(location=1) in vec4 pigment;
@@ -59,14 +67,15 @@ void main(){
  float f0=pow((surface.x-1.)/(surface.x+1.),2.);
  float F=f0+(1.-f0)*pow(clamp(1.-N.z,0.,1.),5.);
  vec3 R=reflect(-V,N);
- vec3 studio=mix(vec3(.035,.027,.04),vec3(.75,.84,.96),smoothstep(-.07,.04,-R.y));
+ vec3 studio=mix(vec3(.035,.027,.04),vec3(.75,.84,.96),smoothstep(-.24,.20,-R.y));
  studio+=vec3(.72)*smoothstep(.82,.98,abs(dot(R,normalize(vec3(.74,-.26,.57)))));
  studio*=.63+.37*R.z;
  liquid=mix(liquid,studio,mix(F,1.,metal));
  float spec=pow(max(dot(N,normalize(L+V)),0.),mix(145.,9.,surface.y));
  liquid+=finish.z*spec+vec3(.96,.91,.78)*F*.25;
- liquid+=finish.y*vec3(1.8,.44,.035)*smoothstep(.36,1.,field.a)*min(1.,h);
- float coverage=smoothstep(.037,.24,h);
+ liquid+=finish.y*vec3(1.85,.46,.04)*smoothstep(.45,.95,field.a)
+   *(.30+.70*clamp(1.-h*.42,0.,1.))*min(1.,h*1.4);
+ float coverage=smoothstep(.032,.22,h);
  liquid*=.76+.24*smoothstep(.08,.48,h);
  color=vec4(pow(max(vec3(0.),mix(scene,liquid,coverage)),vec3(1./2.2)),1.);
 }`;
@@ -126,7 +135,7 @@ function pipeline(gl:WebGL2RenderingContext,scene:Scene):Draw{
     use(A,background,plate,fg,mask);
     gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,MASK_W,MASK_H,gl.RED,gl.UNSIGNED_BYTE,frame.mask as Uint8Array<ArrayBuffer>);quad();
     use(B,layers);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
-    const r=Math.max(3,frame.radius*Math.max(w,h)*1.25);
+    const r=Math.max(3.5,frame.radius*Math.max(w,h)*1.42);
     gl.uniform2f(radius,r/w,r/h);gl.bufferData(gl.ARRAY_BUFFER,frame.particles as Float32Array<ArrayBuffer>,gl.DYNAMIC_DRAW);
     gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,frame.particleCount);gl.disable(gl.BLEND);
     use(C,temp,...layers.textures);gl.uniform2f(direction,1/hw,0);quad();

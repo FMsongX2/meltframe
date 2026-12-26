@@ -41,6 +41,8 @@ function Workspace({source,reset}:{source:Source;reset:()=>void}){
   const [message,notify]=useState(''),[recording,record]=useState(false),[stats,toggle]=useState(true);
   const drag=useRef<{point:Point;line:number;vertex:number}|null>(null),cursor=useRef<HTMLDivElement>(null);
   const ratio=typeof source==='string'?4/3:source.meta.width/source.meta.height;
+  const [gravity,setGravity]=useState<Point>([0,980]),[tilted,setTilted]=useState(false);
+  const pour=useRef(0);
   useEffect(()=>{
     const abort=new AbortController();
     async function start(){
@@ -52,12 +54,26 @@ function Workspace({source,reset}:{source:Source;reset:()=>void}){
       catch(error){worker.terminate();throw error;}
     }
     start().catch(e=>{if(!abort.signal.aborted)notify(String(e));});
-    return ()=>{abort.abort();session.current?.dispose();session.current=null;};
+    return ()=>{cancelAnimationFrame(pour.current);abort.abort();session.current?.dispose();session.current=null;};
   },[source]);
   const send=(m:WorkerInput)=>session.current?.send(m);
   function play(value:boolean){session.current?.play(value);setPlaying(value);setStarted(true);}
   function melt(){
-    send({type:'setMeltWave',wave:{active:!wave,duration:160}});setWave(!wave);play(true);
+    send({type:'setMeltWave',wave:{active:!wave,duration:240}});setWave(!wave);play(true);
+  }
+  function steer(value:Point){
+    setGravity(value);send({type:'setGravity',gravity:value});
+  }
+  function tiltPour(){
+    cancelAnimationFrame(pour.current);
+    setTilted(!tilted);
+    const start=performance.now(),[x,y]=gravity,targetX=tilted?0:420,targetY=tilted?980:880;
+    function advance(now:number){
+      const t=unit((now-start)/260),f=t*t*(3-2*t);
+      steer([Math.round(x+(targetX-x)*f),Math.round(y+(targetY-y)*f)]);
+      if(t<1)pour.current=requestAnimationFrame(advance);
+    }
+    pour.current=requestAnimationFrame(advance);
   }
   function update(lines:Ledge[]){setLedges(lines);send({type:'setLedges',ledges:lines});}
   function pointer(e:PointerEvent<HTMLDivElement>,down=false){
@@ -96,6 +112,7 @@ function Workspace({source,reset}:{source:Source;reset:()=>void}){
       <fieldset className="transport controls" disabled={!ready}>
         <button aria-pressed={wave} onClick={melt}><Waves/>{wave?'Stop Wave':'Melt / Wave'}</button>
         <button disabled={!started} onClick={()=>play(!playing)}>{playing?<Pause/>:<Play/>}{playing?'Pause':'Resume'}</button>
+        <button aria-pressed={tilted} onClick={tiltPour}><Droplet/>Tilt Pour</button>
         <button onClick={reset}><RotateCcw/>Reset</button>
         <button onClick={()=>session.current?.png()}><Download/>Export PNG</button>
         <button aria-pressed={recording} onClick={()=>record(session.current?.record()??false)}><Video/>{recording?'Stop recording':'Record WebM'}</button>
@@ -110,7 +127,7 @@ function Workspace({source,reset}:{source:Source;reset:()=>void}){
       <h3>Tools</h3><div className="tools">{tools.map(([name,Icon])=><button key={name} aria-pressed={tool===name} onClick={()=>setTool(name)}><Icon/>{name}</button>)}</div>
       <p>{tool==='Ledges'?'Drag an endpoint or draw a shelf.':tool==='Stir'?'Drag through liquid to create currents.':'Brush the photo to melt a single area.'}</p>
       {tool==='Ledges'&&<button onClick={()=>update([])}><Minus/>Clear ledges</button>}
-      <GravityCompass change={gravity=>send({type:'setGravity',gravity})}/>
+      <GravityCompass gravity={gravity} change={value=>{cancelAnimationFrame(pour.current);setTilted(false);steer(value);}}/>
     </fieldset>
   </div>;
 }
