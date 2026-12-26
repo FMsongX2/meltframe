@@ -1,0 +1,36 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Builds
+.next/
+out/
+dist/
+build/
+*.tsbuildinfo
+
+# AWS Amplify Gen 3 local state and secrets
+.amplify/
+.secrets/
+amplify.local.json
+.env
+.env.*
+!.env.example
+
+# Private/local workspace data
+.private/
+
+# OS & editor
+.DS_Store
+*.log
+!docs/agent-toolkit/*.log
+
+# Test artifacts
+coverage/
+playwright-report/
+test-results/
+
+# Raw source studio images (only prepared web assets are tracked)
+web/public/demos/raw/
+

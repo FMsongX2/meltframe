@@ -1,0 +1,36 @@
+{
+  "id": "espresso",
+  "title": "Espresso Cup",
+  "defaultMaterial": "honey",
+  "lightDirection": [
+    -0.48,
+    -0.72,
+    0.5
+  ],
+  "ledges": [
+    {
+      "points": [
+        [
+          0.0,
+          0.72
+        ],
+        [
+          1.0,
+          0.72
+        ]
+      ],
+      "friction": 0.42,
+      "restitution": 0.04,
+      "oneWay": true
+    }
+  ],
+  "width": 768,
+  "height": 576,
+  "foregroundCoverage": 0.0982,
+  "assets": {
+    "photo": "/demos/espresso/photo.webp",
+    "foreground": "/demos/espresso/foreground.png",
+    "mask": "/demos/espresso/mask.png",
+    "plate": "/demos/espresso/plate.webp"
+  }
+}

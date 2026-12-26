@@ -1,0 +1,18 @@
+import type { MaterialId, RGB } from './types';
+export const materialIds:MaterialId[]=['water','honey','mercury','oil_paint','molten_glass'];
+export type Material={
+  viscosity:number;cohesion:number;tensileK:number;meltThreshold:number;meltBand:number;thermalDiffusion:number;meltSpeed:number;coolingRate:number;
+  ior:number;roughness:number;opacity:number;refractionStrength:number;absorptionColor:RGB;tintColor:RGB;tintStrength:number;metallic:number;emissive:number;specularStrength:number;pigmentRetention:number;
+};
+export const materials:Record<MaterialId,Material>={
+  water:{viscosity:.035,cohesion:.001,tensileK:.024,meltThreshold:9500,meltBand:6500,thermalDiffusion:.24,meltSpeed:4500,coolingRate:32,
+    ior:1.333,roughness:.14,opacity:.39,refractionStrength:.047,absorptionColor:[.35,.1,.03],tintColor:[.24,.65,1],tintStrength:.15,metallic:0,emissive:0,specularStrength:1.2,pigmentRetention:.69},
+  honey:{viscosity:.68,cohesion:.014,tensileK:.009,meltThreshold:24500,meltBand:12500,thermalDiffusion:.09,meltSpeed:1550,coolingRate:18,
+    ior:1.49,roughness:.19,opacity:.68,refractionStrength:.032,absorptionColor:[.05,.7,2.1],tintColor:[1,.39,.026],tintStrength:.72,metallic:0,emissive:0,specularStrength:1.32,pigmentRetention:.35},
+  mercury:{viscosity:.14,cohesion:.041,tensileK:.016,meltThreshold:14000,meltBand:4200,thermalDiffusion:.19,meltSpeed:3400,coolingRate:24,
+    ior:2.4,roughness:.07,opacity:1,refractionStrength:.005,absorptionColor:[.1,.08,.07],tintColor:[.7,.8,1],tintStrength:.8,metallic:.96,emissive:0,specularStrength:2,pigmentRetention:.08},
+  oil_paint:{viscosity:.89,cohesion:.019,tensileK:.006,meltThreshold:28000,meltBand:14900,thermalDiffusion:.045,meltSpeed:1300,coolingRate:14,
+    ior:1.46,roughness:.61,opacity:1,refractionStrength:.009,absorptionColor:[.2,.22,.24],tintColor:[1,.8,.6],tintStrength:0,metallic:0,emissive:0,specularStrength:.42,pigmentRetention:1},
+  molten_glass:{viscosity:.76,cohesion:.024,tensileK:.01,meltThreshold:35000,meltBand:14000,thermalDiffusion:.13,meltSpeed:2050,coolingRate:48,
+    ior:1.62,roughness:.11,opacity:.65,refractionStrength:.055,absorptionColor:[.12,.82,1.6],tintColor:[1,.17,.025],tintStrength:.52,metallic:0,emissive:.93,specularStrength:1.6,pigmentRetention:.46}
+};

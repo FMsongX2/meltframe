@@ -1,0 +1,36 @@
+{
+  "id": "toy",
+  "title": "Ceramic Robot",
+  "defaultMaterial": "molten_glass",
+  "lightDirection": [
+    -0.46,
+    -0.74,
+    0.49
+  ],
+  "ledges": [
+    {
+      "points": [
+        [
+          0.0,
+          0.765
+        ],
+        [
+          1.0,
+          0.765
+        ]
+      ],
+      "friction": 0.38,
+      "restitution": 0.06,
+      "oneWay": true
+    }
+  ],
+  "width": 768,
+  "height": 576,
+  "foregroundCoverage": 0.0883,
+  "assets": {
+    "photo": "/demos/toy/photo.webp",
+    "foreground": "/demos/toy/foreground.png",
+    "mask": "/demos/toy/mask.png",
+    "plate": "/demos/toy/plate.webp"
+  }
+}

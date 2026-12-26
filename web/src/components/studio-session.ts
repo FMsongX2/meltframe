@@ -1,0 +1,66 @@
+import {decodeImage,surface,type Scene} from '../lib/prep';
+import type {Buffers,DemoMeta,WorkerInput,WorkerOutput} from '../lib/physics/types';
+import {createFluidRenderer} from '../lib/renderer/webgl-fluid';
+
+export async function demo(id:string,signal:AbortSignal):Promise<Scene>{
+  async function get(path:string){const response=await fetch(path,{signal});if(!response.ok)throw new Error('Could not open demo');return response;}
+  const meta:DemoMeta=await (await get(`/demos/${id}/meta.json`)).json();
+  async function asset(path:string){
+    const image=await decodeImage(await (await get(path)).blob());
+    const ctx=surface(meta.width,meta.height);ctx.drawImage(image,0,0);if('close' in image)image.close();return ctx.canvas;
+  }
+  const [foreground,plate]=await Promise.all([asset(meta.assets.foreground),asset(meta.assets.plate)]);
+  return {meta,foreground,plate};
+}
+function save(blob:Blob,ext:string){
+  const link=document.createElement('a');link.href=URL.createObjectURL(blob);link.download=`meltframe.${ext}`;link.click();
+  setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+}
+export function openSession(worker:Worker,scene:Scene,host:HTMLElement,hud:HTMLElement,notify:(s:string)=>void,ready:()=>void){
+  const {meta,foreground}=scene;
+  const rgba=foreground.getContext('2d')!.getImageData(0,0,meta.width,meta.height).data;
+  let playing=false,raf=0,last=0,busy=true,first=true,buffers:Buffers|undefined,recorder:MediaRecorder|undefined;
+  const send=(message:WorkerInput,transfer:Transferable[]=[])=>worker.postMessage(message,transfer);
+  const renderer=createFluidRenderer(host,scene,()=>{if(!busy)ping();});
+  function ping(){
+    busy=true;send({type:'stepTicks',count:0,buffers},buffers?[buffers.mask.buffer,buffers.particles.buffer]:[]);buffers=undefined;
+  }
+  function pulse(time:number){
+    raf=0;if(!playing||busy)return;
+    if(time-last<15.8){raf=requestAnimationFrame(pulse);return;}
+    last=time;ping();
+  }
+  function play(value:boolean){
+    playing=value;send({type:value?'play':'pause'});
+    if(value&&!raf&&!busy)raf=requestAnimationFrame(pulse);
+  }
+  worker.onerror=e=>{play(false);notify(e.message||'Physics worker unavailable.');};
+  worker.onmessage=({data:f}:MessageEvent<WorkerOutput>)=>{
+    if(f.type==='error'){play(false);notify(f.message);return;}
+    if(f.type==='hash'){
+      if(navigator.clipboard)navigator.clipboard.writeText(f.hash).then(()=>notify(`Copied ${f.hash.slice(0,12)}…`),()=>notify(f.hash));else notify(f.hash);
+      return;
+    }
+    if(f.type!=='frame')return;
+    busy=false;renderer.render(f);buffers={mask:f.mask,particles:f.particles};
+    if(first){first=false;ready();}
+    if(f.tick%6===0||!playing||f.tick===1)hud.textContent=`${Math.round(f.fps)} FPS   /   Physics ${f.stepMs.toFixed(1)} ms   /   ${f.particleCount.toLocaleString('en-US')} particles   /   ${Math.round(f.meltedRatio*100)}% melted   /   Recipe size ${(f.recipeBytes/1024).toFixed(2)} KB vs 25 MB video`;
+    if(playing&&!raf)raf=requestAnimationFrame(pulse);
+  };
+  send({type:'init',rgba,meta,particleCount:matchMedia('(max-width: 680px)').matches?4500:8500},[rgba.buffer]);
+  return {send,play,
+    async png(){const blob=await renderer.exportPng();if(blob)save(blob,'png');else notify('Could not capture this frame.');},
+    record(){
+      if(recorder){recorder.stop();recorder=undefined;return false;}
+      if(typeof MediaRecorder==='undefined'||!MediaRecorder.isTypeSupported('video/webm')||!renderer.canvas.captureStream){notify('WebM recording is unavailable in this browser. Export a PNG instead.');return false;}
+      const stream=renderer.canvas.captureStream(30),chunks:Blob[]=[];
+      try{
+        recorder=new MediaRecorder(stream,{mimeType:'video/webm'});
+        recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
+        recorder.onstop=()=>{stream.getTracks().forEach(t=>t.stop());if(chunks.length)save(new Blob(chunks,{type:'video/webm'}),'webm');};
+        recorder.start();return true;
+      }catch{stream.getTracks().forEach(t=>t.stop());recorder=undefined;notify('Recording is unavailable.');return false;}
+    },
+    dispose(){cancelAnimationFrame(raf);if(recorder?.state==='recording')recorder.stop();worker.terminate();renderer.dispose();}
+  };
+}
