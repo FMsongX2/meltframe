@@ -30,7 +30,7 @@ const settings:Record<Demo,[number,number,number,RGB]>={
 };
 export function buildCuratedRecipe(scene:Demo,material:MaterialId,events:RecipeEvent[]=[],course:CourseId='shelf'):MeltRecipe{
   const [y,friction,restitution,lightDirection]=settings[scene];
-  return {scene,material,course,version:course==='shelf'?1:2,engine:'pbf-q16-v1',particleCount:8500,seed:42,ticks:course==='shelf'?240:300,gravity:[0,980],wave:{active:true,duration:240},lightDirection,
+  return {scene,material,course,version:course==='shelf'?1:2,engine:'pbf-q16-v1',particleCount:course==='cascade3d'?3200:8500,seed:42,ticks:course==='shelf'?240:300,gravity:[0,980],wave:{active:true,duration:240},lightDirection,
     ledges:course==='shelf'?[{points:[[0,y],[1,y]],friction,restitution,oneWay:true}]:[],events};
 }
 export function demoDetail(id:string,title:string,recipe:MeltRecipe,lineage='',parentId:string|null=null,publishedAt=''):MeltDetail{
@@ -47,7 +47,8 @@ const entries:[string,string,string,string|null,MeltRecipe][]=[
   ['apple-mercury-remix','Quicksilver Orchard','m04appleoil.m05applemercury','apple-oil-root',buildCuratedRecipe('apple','mercury',[{type:'stir',tick:155,x:32768,y:42000,radius:180,dx:1500,dy:-900}])],
   ['toy-molten-root','Kiln Glow','m06toymolten',null,buildCuratedRecipe('toy','molten_glass',[torch(8,32000,24000),torch(60,35000,35500),torch(120,30000,42000)])],
   ['apple-jelly-cascade','Ruby Apple · Golden Cascade','m07applecascade',null,buildCuratedRecipe('apple','jelly',[],'cascade')],
-  ['toy-jelly-plinko','Ceramic Robot · Plinko Drop','m08toyplinko',null,buildCuratedRecipe('toy','jelly',[],'plinko')]
+  ['toy-jelly-plinko','Ceramic Robot · Plinko Drop','m08toyplinko',null,buildCuratedRecipe('toy','jelly',[],'plinko')],
+  ['apple-jelly-3d','Ruby Apple · 3D Cascade','m09apple3d',null,buildCuratedRecipe('apple','jelly',[],'cascade3d')]
 ];
 export const CURATED_MELTS=entries.map(([id,title,path,parent,recipe],i)=>demoDetail(id,title,recipe,path,parent,`2026-12-26T0${i}:00:00Z`));
 export const getCuratedMelt=(id:string)=>CURATED_MELTS.find(m=>m.id===id);

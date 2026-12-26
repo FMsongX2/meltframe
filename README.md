@@ -16,7 +16,7 @@ The flagship melting interaction requires **zero login, zero inference latency, 
 1. A pure-TypeScript **Q16.16 fixed-point 2D Position-Based Fluids (PBF)** solver runs off the main thread in a Web Worker over flat typed arrays (`Int32Array`, `Uint16Array`, `Uint32Array`) with a 2-rebuild-per-tick counting-sort spatial grid.
 2. A **5-pass WebGL2 screen-space optical fluid renderer** (with Canvas2D fallback) converts particles into continuous glossy liquid via thickness splatting, separable blur, normal gradients, Blinn-Phong specular, Schlick Fresnel, **clean-plate background refraction** (sampling strictly from the reconstructed plate to prevent ghosting), subsurface glow for `Jelly`, and edge-concentrated incandescence for `Molten Glass`.
 3. Every melt compiles into a **canonical binary recipe** (`MFR1` v1/v2 format) typically under **1 KB** (measured: **939–945 bytes** for 80 interaction events plus a melt wave—**26,624x smaller** than a 25 MB video) with bit-identical SHA-256 replay hashes verified across Node.js and Chromium.
-4. Optional **9:16 vertical satisfying courses** (`Golden Cascade` with a real fluid-momentum-driven 6-blade golden waterwheel, opposing gold-trimmed marble chutes, brass Plinko pegs, and crystal glass catch bowl; plus `Plinko Drop`) pair with a **procedural Web Audio ASMR foley engine** (zero external audio files) baked directly into exported WebM Shorts recordings.
+4. Optional **9:16 vertical satisfying courses** (`Golden Cascade` with a real fluid-momentum-driven 6-blade golden waterwheel, opposing gold-trimmed marble chutes, brass Plinko pegs, and crystal glass catch bowl; `Plinko Drop`; and **True `3D Cascade`** built with zero-dependency linear-time 2D EDT silhouette inflation, a Q16.16 3D PBF solver, raw WebGL2 `DEPTH_TEST` + `gl_FragDepth` sphere impostors, translucent revolved glass bowl, and 360° orbit camera) pair with a **procedural Web Audio ASMR foley engine** (zero external audio files) baked directly into exported WebM Shorts recordings.
 
 Amazon Bedrock (`Nova 2 Lite`), Amazon S3, and AWS Amplify Gen 3 managed Aurora PostgreSQL 17 power scene physics estimation, immutable asset storage, authenticated publishing, `ltree` remix lineage trees, and `pgvector` similarity discovery.
 
@@ -58,7 +58,8 @@ All figures below were measured directly on this repository (macOS arm64, Vitest
 | Golden Cascade (`8,500` particles, 300 ticks) | **987 wheel hits**, **7,056 in bowl**, **0 bowl escapes**, **53 FPS live** |
 | Plinko Drop (`8,500` particles, 300 ticks) | **8,496 in bowl**, **0 bowl escapes**, **36 FPS live** |
 | One-way ledge stress test | **16,498 contacts**, **0 tunneling crossings** |
-| Canonical binary recipe (80 interactions + melt wave) | **939 B** (v1 shelf) / **945 B** (v2 cascade/plinko) (**26,624x** smaller than 25 MB video) |
+| True `3D Cascade` (`3,200` 3D particles, raw WebGL2) | **59–63 FPS / 3.0 ms physics** (`234` peg hits, `486` wheel hits in 400p test, **0 bowl leaks**) |
+| Canonical binary recipe (80 interactions + melt wave) | **939 B** (v1 shelf) / **945 B** (v2 cascade/plinko) / **96 B** (v2 `cascade3d` demo) |
 | Procedural Web Audio ASMR in recorded WebM | Decodable Opus audio track verified (**peak 0.2395**; omitted when muted) |
 | Cross-engine deterministic replay (Node Vitest vs Chrome V8) | **Bit-identical SHA-256** at ticks 60, 120, and 240 |
 

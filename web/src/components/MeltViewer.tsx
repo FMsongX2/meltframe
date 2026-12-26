@@ -71,7 +71,8 @@ function Player({melt}:{melt:MeltDetail}){
     setTick(0);setHash('');session.current?.restart();setPlaying(true);
   }
   return <section className="workbench">
-    <div className="stage" style={{aspectRatio:ratio,maxWidth:vertical?'420px':`${ratio*62}vh`,backgroundImage:`url(${melt.thumbnailUrl})`}}><div className="surface" ref={host}/></div>
+    <div className="stage" style={{aspectRatio:ratio,maxWidth:vertical?'420px':`${ratio*62}vh`,backgroundImage:`url(${melt.thumbnailUrl})`}}><div className="surface" ref={host} style={melt.course==='cascade3d'?{touchAction:'none',cursor:'grab'}:undefined}/></div>
+    {melt.course==='cascade3d'&&<div className="controls transport">Drag to orbit <button disabled={!ready} onClick={()=>session.current?.resetOrbit()}>Reset View</button></div>}
     {error&&<p role="alert">{error}</p>}
     <div className="controls transport"><button disabled={!ready||!!error||tick===total} onClick={()=>{session.current?.play(!playing);setPlaying(!playing);}}>{playing?'Pause':'Play'}</button>
       <button disabled={!ready} aria-pressed={sound} onClick={()=>{session.current?.unlockAudio();session.current?.setMuted(sound);setSound(!sound);}}>{sound?<Volume2/>:<VolumeX/>}ASMR Sound</button>

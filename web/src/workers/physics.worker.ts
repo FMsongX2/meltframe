@@ -1,13 +1,15 @@
-import {PbfEngine,encodeRecipe,MASK_H,MASK_W,SCALE,type EngineOptions,type Buffers,type WorkerInput,type WorkerOutput,type RecipeEvent} from '../lib/physics';
+import {PbfEngine,PbfEngine3D,encodeRecipe,MASK_H,MASK_W,SCALE,type EngineOptions,type Buffers,type WorkerInput,type WorkerOutput,type RecipeEvent} from '../lib/physics';
 
 const port=self as unknown as {postMessage(message:WorkerOutput,transfer?:Transferable[]):void};
-let options:EngineOptions,engine:PbfEngine,playing=false,last=0,size=0;
+let options:EngineOptions,engine:PbfEngine|PbfEngine3D,playing=false,last=0,size=0;
 function frame(stepMs:number,buffers?:Buffers){
   const particles=buffers?.particles??new Float32Array(engine.count*8),mask=buffers?.mask??new Uint8Array(MASK_W*MASK_H);
-  engine.fillRenderBuffer(particles,mask);
+  let meltFrontY:number|undefined,radius:number;
+  if(engine instanceof PbfEngine3D){meltFrontY=engine.fillRenderBuffer3D(particles,mask);radius=.024;}
+  else{engine.fillRenderBuffer(particles,mask);radius=engine.h/SCALE/1024;}
   const now=performance.now();
   if(!size)size=encodeRecipe(engine.recipe).length;
-  port.postMessage({type:'frame',course:engine.course,wheelAngle:engine.wheelAngle,wheelOmega:engine.wheelOmega,audio:engine.audio,particles,mask,tick:engine.tick,particleCount:engine.count,meltedRatio:engine.meltedRatio,activeFluidCount:engine.activeFluidCount,material:engine.material,recipeBytes:size,stepMs,fps:last&&playing?1000/(now-last):0,radius:engine.h/SCALE/1024},[particles.buffer,mask.buffer]);
+  port.postMessage({type:'frame',course:engine.course,is3d:engine instanceof PbfEngine3D,meltFrontY,wheelAngle:engine.wheelAngle,wheelOmega:engine.wheelOmega,audio:engine.audio,particles,mask,tick:engine.tick,particleCount:engine.count,meltedRatio:engine.meltedRatio,activeFluidCount:engine.activeFluidCount,material:engine.material,recipeBytes:size,stepMs,fps:last&&playing?1000/(now-last):0,radius},[particles.buffer,mask.buffer]);
   last=now;
 }
 function queue(event:RecipeEvent){engine.queueEvent(event);size=0;}
@@ -16,7 +18,9 @@ self.onmessage=({data:m}:MessageEvent<WorkerInput>)=>{
     if(m.type==='init'||m.type==='reset'||m.type==='loadRecipe'){
       if(m.type==='init')options=m;
       playing=false;size=last=0;
-      engine=new PbfEngine({...options,recipe:m.type==='loadRecipe'?m.recipe:options.recipe});
+      const recipe=m.type==='loadRecipe'?m.recipe:options.recipe;
+      const Engine=(recipe?.course??options.course)==='cascade3d'?PbfEngine3D:PbfEngine;
+      engine=new Engine({...options,recipe});
       const ticks=engine.recipe.ticks;
       for(let i=0;i<ticks;i++)engine.step();
       frame(0);return;

@@ -12,10 +12,10 @@ import {demo,openSession} from './studio-session';
 import UploadPrepModal from './UploadPrepModal';
 import GravityCompass from './GravityCompass';
 
-const courses:[CourseId,string][]=[['shelf','Photo Shelf'],['cascade','Golden Cascade'],['plinko','Plinko Drop']];
+const courses:[CourseId,string][]=[['shelf','Photo Shelf'],['cascade','Golden Cascade'],['plinko','Plinko Drop'],['cascade3d','3D Cascade']];
 const swatches:[MaterialId,string,string][]=[['jelly','Jelly','Glossy bounce'],['honey','Honey','Amber ribbons'],['mercury','Mercury','Mirror beads'],['oil_paint','Oil Paint','Rich pigment'],['water','Water','Clear splash'],['molten_glass','Molten Glass','Radiant folds']];
 const tools=[['Heat Torch',Flame],['Stir',Wind],['Ledges',Spline]] as const;
-type Tool=typeof tools[number][0];
+type Tool=typeof tools[number][0]|'Orbit 3D';
 type Source=keyof typeof demos|Scene;
 const unit=(v:number)=>Math.max(0,Math.min(1,v));
 
@@ -86,7 +86,8 @@ async function shareRecipe(recipe:MeltRecipe,notify:(message:string)=>void){
 function Workspace({course,source,reset,remix}:{course:CourseId;source:Source;reset:()=>void;remix?:MeltRecipe}){
   const host=useRef<HTMLDivElement>(null),hud=useRef<HTMLSpanElement>(null),session=useRef<ReturnType<typeof openSession>|null>(null);
   const [ready,setReady]=useState(false),[playing,setPlaying]=useState(false),[started,setStarted]=useState(false),[wave,setWave]=useState(false);
-  const [material,setMaterial]=useState<MaterialId>('honey'),[tool,setTool]=useState<Tool>('Heat Torch'),[ledges,setLedges]=useState<Ledge[]>([]);
+  const is3d=course==='cascade3d',[auto,setAuto]=useState(false);
+  const [material,setMaterial]=useState<MaterialId>('honey'),[tool,setTool]=useState<Tool>(is3d?'Orbit 3D':'Heat Torch'),[ledges,setLedges]=useState<Ledge[]>([]);
   const [message,notify]=useState(''),[recording,record]=useState(false),[stats,toggle]=useState(true);
   const drag=useRef<{point:Point;line:number;vertex:number}|null>(null),cursor=useRef<HTMLDivElement>(null);
   const vertical=course!=='shelf',ratio=vertical?9/16:typeof source==='string'?4/3:source.meta.width/source.meta.height;
@@ -154,8 +155,8 @@ function Workspace({course,source,reset,remix}:{course:CourseId;source:Source;re
   return <div className="workspace">
     <div className="workbench">
       <div className="stage" style={{aspectRatio:ratio,maxWidth:vertical?'420px':`${ratio*70}vh`,backgroundImage:!vertical&&typeof source==='string'?`url(/demos/${source}/photo.webp)`:'none'}}>
-        <div ref={host} className="surface"/>
-        <div className={`overlay ${tool==='Ledges'?'shelf':tool==='Stir'?'stir':'heat'}`} onPointerDown={e=>pointer(e,true)} onPointerMove={e=>pointer(e)} onLostPointerCapture={()=>{if(tool==='Ledges'&&drag.current)update(ledges.filter(l=>l.points.some(([x,y])=>x!==l.points[0][0]||y!==l.points[0][1])));drag.current=null;}}>
+        <div ref={host} className="surface" style={is3d?{touchAction:'none',cursor:'grab'}:undefined}/>
+        <div hidden={tool==='Orbit 3D'} className={`overlay ${tool==='Ledges'?'shelf':tool==='Stir'?'stir':'heat'}`} onPointerDown={e=>pointer(e,true)} onPointerMove={e=>pointer(e)} onLostPointerCapture={()=>{if(tool==='Ledges'&&drag.current)update(ledges.filter(l=>l.points.some(([x,y])=>x!==l.points[0][0]||y!==l.points[0][1])));drag.current=null;}}>
           <div className="cursor" ref={cursor} style={{width:`${16.6*Math.max(1,1/ratio)}%`}}/>
           {tool==='Ledges'&&<svg width="100%" height="100%">{ledges.map((line,i)=><g key={i}>{line.points.map(([x,y],j)=><g key={j}>{j>0&&<line x1={`${line.points[j-1][0]*100}%`} y1={`${line.points[j-1][1]*100}%`} x2={`${x*100}%`} y2={`${y*100}%`}/>}<circle cx={`${x*100}%`} cy={`${y*100}%`} r="7"/></g>)}</g>)}</svg>}
         </div>
@@ -178,8 +179,15 @@ function Workspace({course,source,reset,remix}:{course:CourseId;source:Source;re
     <fieldset className="rail" disabled={!ready}>
       <h3>Material</h3>
       <div className="materials">{swatches.map(([id,name,hint])=><button key={id} aria-pressed={material===id} onClick={()=>{setMaterial(id);send({type:'setMaterial',material:id});}}><i className={id}/><span>{name}<small>{hint}</small></span></button>)}</div>
-      <h3>Tools</h3><div className="tools">{tools.map(([name,Icon])=><button key={name} aria-pressed={tool===name} onClick={()=>setTool(name)}><Icon/>{name}</button>)}</div>
-      <p>{tool==='Ledges'?'Drag an endpoint or draw a shelf.':tool==='Stir'?'Drag through liquid to create currents.':'Brush the photo to melt a single area.'}</p>
+      <h3>Tools</h3><div className="tools">
+        {is3d&&<button aria-pressed={tool==='Orbit 3D'} onClick={()=>setTool('Orbit 3D')}><Camera/>Orbit 3D</button>}
+        {tools.map(([name,Icon])=>is3d&&name==='Ledges'?null:<button key={name} aria-pressed={tool===name} onClick={()=>setTool(name)}><Icon/>{name}</button>)}
+      </div>
+      {is3d&&<div className="controls">
+        <button onClick={()=>{setAuto(false);session.current?.autoOrbit(false);session.current?.resetOrbit();}}>Reset View</button>
+        <button aria-pressed={auto} onClick={()=>{session.current?.autoOrbit(!auto);setAuto(!auto);}}>Auto-Orbit</button>
+      </div>}
+      <p>{tool==='Orbit 3D'?'Drag to orbit the sculpture and course.':tool==='Ledges'?'Drag an endpoint or draw a shelf.':tool==='Stir'?'Drag through liquid to create currents.':'Brush the photo to melt a single area.'}</p>
       {tool==='Ledges'&&<button onClick={()=>update([])}><Minus/>Clear ledges</button>}
       <GravityCompass gravity={gravity} change={value=>{cancelAnimationFrame(pour.current);setTilted(false);steer(value);}}/>
     </fieldset>

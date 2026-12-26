@@ -32,7 +32,10 @@ export function encodeRecipe(r:MeltRecipe){
     if(gap<0||gap>0xffffffff)throw new Error('Unordered events');
     while(gap>=128){put((gap&127)|128);gap>>>=7;}put(gap);
     switch(e.type){
-      case 'torch':case 'stir':put(e.type==='torch'?0:1);u16(e.x);u16(e.y);u16(e.radius);
+      case 'torch':case 'stir':
+        if(e.view&&r.course==='cascade3d'){put(e.type==='torch'?6:7);i16(e.view[0]);i16(e.view[1]);u16(e.view[2]);}
+        else put(e.type==='torch'?0:1);
+        u16(e.x);u16(e.y);u16(e.radius);
         if(e.type==='torch')u16(e.heat);else{i16(e.dx);i16(e.dy);}break;
       case 'gravity':put(2);i16(e.gravity[0]);i16(e.gravity[1]);break;
       case 'material':put(3);put(materialIds.indexOf(e.material));break;
@@ -61,8 +64,14 @@ export function decodeRecipe(bytes:Uint8Array):MeltRecipe{
     do{if(shift>28)throw new Error('Invalid delta');b=byte();tick+=(b&127)*2**shift;shift+=7;}while(b&128);
     const type=byte();let event:RecipeEvent;
     switch(type){
-      case 0:event={tick,type:'torch',x:u16(),y:u16(),radius:u16(),heat:u16()};break;
-      case 1:event={tick,type:'stir',x:u16(),y:u16(),radius:u16(),dx:i16(),dy:i16()};break;
+      case 0:case 1:case 6:case 7:{
+        if(type>=6&&course!=='cascade3d')throw new Error('Invalid orbit gesture');
+        const view:[number,number,number]|undefined=type>=6?[i16(),i16(),u16()]:undefined;
+        const x=u16(),y=u16(),radius=u16();
+        event=type%2?{tick,type:'stir',x,y,radius,dx:i16(),dy:i16()}:{tick,type:'torch',x,y,radius,heat:u16()};
+        if(view)event.view=view;
+        break;
+      }
       case 2:event={tick,type:'gravity',gravity:[i16(),i16()]};break;
       case 3:event={tick,type:'material',material:material()};break;
       case 4:event={tick,type:'meltWave',wave:wave()};break;

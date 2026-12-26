@@ -5,6 +5,7 @@ import {createAsmrEngine} from '../lib/audio/asmr';
 import {createCascadeBackplate,buildCourseForegroundCanvas} from '../lib/renderer/cascade-art';
 import {isDemo,type MeltDetail} from '../lib/backend/curated';
 import {createFluidRenderer} from '../lib/renderer/webgl-fluid';
+import {createFluidRenderer3D} from '../lib/renderer/webgl-3d';
 
 export async function demo(id:string,signal:AbortSignal,melt?:MeltDetail,recipe?:MeltRecipe):Promise<Scene>{
   async function get(path:string){const response=await fetch(path,{signal});if(!response.ok)throw new Error('Could not open demo');return response;}
@@ -33,13 +34,44 @@ export function openSession(worker:Worker,scene:Scene,host:HTMLElement,hud:HTMLE
   const rgba=foreground.getContext('2d')!.getImageData(0,0,meta.width,meta.height).data;
   let playing=false,raf=0,last=0,busy=true,first=true,buffers:Buffers|undefined,recorder:MediaRecorder|undefined;
   let restarting=false;
-  const send=(message:WorkerInput,transfer:Transferable[]=[])=>worker.postMessage(message,transfer);
   const course=options.recipe?.course??options.course??'shelf',asmr=createAsmrEngine();
-  const {width,height}=getCourseSpec(course,meta.width,meta.height,meta.ledges);
-  const display=course==='shelf'?scene:{...scene,meta:{...meta,width,height},
-    plate:createCascadeBackplate(course,width,height),
-    foreground:buildCourseForegroundCanvas(foreground,meta.width,meta.height,course,width,height)};
-  const renderer=createFluidRenderer(host,display,()=>{if(!busy)ping();},course);
+  const restore=()=>{if(!busy)ping();};
+  function flatRenderer(){
+    const {width,height}=getCourseSpec(course,meta.width,meta.height,meta.ledges);
+    const display=course==='shelf'?scene:{...scene,meta:{...meta,width,height},
+      plate:createCascadeBackplate(course,width,height),
+      foreground:buildCourseForegroundCanvas(foreground,meta.width,meta.height,course,width,height)};
+    return createFluidRenderer(host,display,restore,course);
+  }
+  const orbit=course==='cascade3d'?createFluidRenderer3D(host,scene,restore):undefined;
+  const renderer=orbit??flatRenderer();
+  function send(message:WorkerInput,transfer:Transferable[]=[]){
+    if(orbit&&message.type==='pointerEvent'){
+      const {yaw,pitch,distance}=orbit.getOrbit();
+      message.event.view=[Math.round(yaw*1000),Math.round(pitch*1000),Math.round(distance*1000)];
+    }
+    worker.postMessage(message,transfer);
+  }
+  let spin=0,previousTime=0,dragX=0,dragY=0;
+  const gestures=new AbortController();
+  if(orbit){
+    const options={signal:gestures.signal};
+    host.addEventListener('pointerdown',e=>{
+      host.setPointerCapture(e.pointerId);dragX=e.clientX;dragY=e.clientY;
+    },options);
+    host.addEventListener('pointermove',e=>{
+      if(!host.hasPointerCapture(e.pointerId))return;
+      const {yaw,pitch}=orbit.getOrbit();
+      orbit.setOrbit(yaw+(dragX-e.clientX)*.012,pitch+(e.clientY-dragY)*.007);
+      dragX=e.clientX;dragY=e.clientY;
+    },options);
+  }
+  function rotate(now:number){
+    if(!orbit)return;
+    const {yaw,pitch}=orbit.getOrbit();
+    orbit.setOrbit(yaw+Math.min(50,now-previousTime)*.00032,pitch);
+    previousTime=now;spin=requestAnimationFrame(rotate);
+  }
   function ping(){
     busy=true;send({type:'stepTicks',count:0,buffers},buffers?[buffers.mask.buffer,buffers.particles.buffer]:[]);buffers=undefined;
   }
@@ -76,8 +108,10 @@ export function openSession(worker:Worker,scene:Scene,host:HTMLElement,hud:HTMLE
   };
   // The worker seeks to recipe.ticks on init. Replay streams the same events from zero.
   const recipe=options.recipe?{...options.recipe,ticks:0}:undefined;
-  send({type:'init',rgba,meta,recipe,course,particleCount:matchMedia('(max-width: 680px)').matches?4500:8500},[rgba.buffer]);
-  return {send,play,
+  const mobile=matchMedia('(max-width: 680px)').matches;
+  send({type:'init',rgba,meta,recipe,course,particleCount:orbit?(mobile?2000:3200):(mobile?4500:8500)},[rgba.buffer]);
+  return {send,play,resetOrbit:()=>orbit?.resetOrbit(),
+    autoOrbit(active:boolean){cancelAnimationFrame(spin);if(active){previousTime=performance.now();spin=requestAnimationFrame(rotate);}},
     unlockAudio:asmr.unlock,setMuted:asmr.setMuted,isMuted:asmr.isMuted,getAudioTrack:asmr.getRecordingTrack,
     restart(){restarting=true;busy=true;send({type:'reset'});play(true);},
     async png(){const blob=await renderer.exportPng();if(blob)save(blob,'png');else notify('Could not capture this frame.');},
@@ -99,6 +133,6 @@ export function openSession(worker:Worker,scene:Scene,host:HTMLElement,hud:HTMLE
         recorder.start();return true;
       }catch{renderer.stopCapture();stream.getTracks().forEach(t=>t.stop());recorder=undefined;notify('Recording is unavailable.');return false;}
     },
-    dispose(){cancelAnimationFrame(raf);if(recorder?.state==='recording')recorder.stop();worker.terminate();renderer.dispose();asmr.dispose();}
+    dispose(){gestures.abort();cancelAnimationFrame(spin);cancelAnimationFrame(raf);if(recorder?.state==='recording')recorder.stop();worker.terminate();renderer.dispose();asmr.dispose();}
   };
 }

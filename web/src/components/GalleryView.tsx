@@ -24,7 +24,7 @@ export default function GalleryView(){
       <input type="search" placeholder="Search melts" aria-label="Search melts" value={search} onChange={e=>setSearch(e.target.value)}/></div>
     <div className="cards">{results.map(m=><article key={m.id} className="rail">
       <div className="preview" style={{backgroundImage:`url(${m.thumbnailUrl})`}}><span className="badge">{m.depth?`Gen ${m.depth} Remix`:'Original'}</span></div>
-      <h2>{m.title}</h2><div className="row"><span className="badge">{filters[m.material]}</span>{m.course!=='shelf'&&<span className="badge">{m.course==='cascade'?'Cascade':'Plinko'} 9:16</span>}<small>{m.recipeBytes} B recipe</small></div>
+      <h2>{m.title}</h2><div className="row"><span className="badge">{filters[m.material]}</span>{m.course!=='shelf'&&<span className="badge">{m.course==='cascade3d'?'3D Cascade':m.course==='cascade'?'Cascade 9:16':'Plinko 9:16'}</span>}<small>{m.recipeBytes} B recipe</small></div>
       <div className="controls"><Link className="action primary" href={`/m/${m.id}`}>Replay Live</Link>{m.allowRemix&&<Link className="action" href={`/?remix=${m.id}`}>Remix</Link>}</div>
     </article>)}</div>
     {!results.length&&<p role="status">No melts match this selection. Try another material or search term.</p>}

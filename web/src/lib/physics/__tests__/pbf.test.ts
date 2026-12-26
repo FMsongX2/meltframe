@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
   decodeRecipe, encodeRecipe, fromFloat, LedgeField, materialIds, PbfEngine,
+  PbfEngine3D, computeEdt2D, buildInflatedMesh, sampleInflatedVolume3D, bowlFloorY,
   recipeFromBase64Url, recipeHashHex, recipeToBase64Url, runCoreBenchmark, SCALE,
   type DemoMeta, type MaterialId, type RecipeEvent,
 } from '..';
@@ -111,7 +112,7 @@ describe('PBF invariants', () => {
     expect(encodeRecipe(decoded)).toEqual(bytes);
     console.log(course,bytes.length,recipeHashHex(decoded));
     if(course!=='shelf'){
-      bytes[6]=3;
+      bytes[6]=4;
       expect(()=>decodeRecipe(bytes)).toThrow(/invalid course/i);
     }
   });
@@ -187,5 +188,76 @@ describe('PBF invariants', () => {
     expect(recipeHashHex(decodeRecipe(bytes))).not.toBe(digest);
     bytes[0] ^= 1;
     expect(() => decodeRecipe(bytes)).toThrow(/unsupported recipe/i);
+  });
+});
+
+describe('3D Cascade',()=>{
+  it('inflates a circular cutout into a closed, smooth mesh and a seeded volume',()=>{
+    const size=65,alpha=new Uint8Array(size*size),image=new Uint8ClampedArray(alpha.length*4);
+    for(let i=0;i<alpha.length;i++)if(Math.hypot(i%size-32,Math.floor(i/size)-32)<=27){
+      alpha[i]=255;image.set([201,37,58,255],i*4);
+    }
+    const d=computeEdt2D(alpha,size,size);
+    expect(d[32*size+32]).toBe(Math.max(...d));
+    expect(d[32*size+32]).toBeCloseTo(Math.sqrt(730));
+    expect(computeEdt2D(new Uint8Array(9),3,3)).toEqual(new Float32Array(9));
+    expect(computeEdt2D(new Uint8Array(9).fill(255),3,3)).toEqual(Float32Array.of(1,1,1,1,2,1,1,1,1));
+    const {positions,normals,indices}=buildInflatedMesh(image,size,size);
+    const vertices=positions.length/3,edges=new Map<number,number>();
+    expect(vertices).toBeGreaterThan(0);
+    expect(positions.every(Number.isFinite)).toBe(true);
+    expect(normals.length).toBe(positions.length);
+    for(let i=0;i<normals.length;i+=3)expect(Math.hypot(normals[i],normals[i+1],normals[i+2])).toBeCloseTo(1,5);
+    expect(indices.length%3).toBe(0);
+    for(let i=0;i<indices.length;i++){
+      const a=indices[i],b=indices[i%3===2?i-2:i+1],edge=Math.min(a,b)*vertices+Math.max(a,b);
+      if(a>=vertices||a===b)throw new Error('Invalid triangle');
+      edges.set(edge,(edges.get(edge)??0)+1);
+    }
+    expect(new Set(edges.values())).toEqual(new Set([2]));
+    const cloud=sampleInflatedVolume3D(image,size,size,400,42);
+    expect(cloud.z).toHaveLength(400);
+    expect(Math.min(...cloud.z)).toBeLessThan(-.05);expect(Math.max(...cloud.z)).toBeGreaterThan(.05);
+    expect(cloud.r.every((r,i)=>r===201&&cloud.g[i]===37&&cloud.b[i]===58)).toBe(true);
+    expect(cloud.z).toEqual(sampleInflatedVolume3D(image,size,size,400,42).z);
+    console.log({vertices,triangles:indices.length/3,minZ:Math.min(...cloud.z),maxZ:Math.max(...cloud.z)});
+  });
+  function cascade(){
+    const engine=new PbfEngine3D({...options,particleCount:400,material:'jelly',seed:42});
+    engine.queueEvent({type:'meltWave',tick:0,wave:{active:true,duration:240}});
+    return engine;
+  }
+  it('conserves all 400 jelly particles through the wheel, pegs and curved bowl',()=>{
+    const engine=cascade(),pigment=engine.rgba.slice(),ids=engine.particleId.slice();
+    let pegHits=0,wheelHits=0,minY=Infinity;
+    for(let t=0;t<260;t++){
+      engine.step();pegHits+=engine.audio.pegHits;wheelHits+=engine.audio.wheelHits;
+      for(let i=0;i<400;i++){
+        const y=engine.y[i]/SCALE,r=Math.hypot(engine.x[i],engine.z[i])/SCALE;
+        minY=Math.min(y,minY);
+        if(!Number.isFinite(r+y)||y<.07||y<.445&&bowlFloorY(r)>y)throw new Error(`Escape at ${t}: ${r}, ${y}`);
+      }
+    }
+    expect(engine.count).toBe(400);expect(engine.activeFluidCount).toBe(400);
+    expect(engine.rgba).toEqual(pigment);expect(engine.particleId).toEqual(ids);
+    expect(minY).toBeLessThan(.15);expect(pegHits).toBeGreaterThan(0);expect(wheelHits).toBeGreaterThan(0);
+    expect(engine.wheelAngle).not.toBe(0);
+    console.log({minY,pegHits,wheelHits,wheelAngle:engine.wheelAngle,totalImpacts:engine.totalImpacts,hash:engine.computeStateHash()});
+  });
+  it('replays a compact course byte 3 recipe bit for bit including orbit-relative gestures',()=>{
+    const engine=cascade();
+    engine.queueEvent({type:'torch',tick:0,x:32768,y:10000,radius:85,heat:62000,view:[340,220,4650]});
+    engine.queueEvent({type:'stir',tick:120,x:32768,y:34000,radius:130,dx:480,dy:-250,view:[-710,300,4650]});
+    engine.queueEvent({type:'gravity',tick:175,gravity:[-120,960]});
+    engine.queueEvent({type:'material',tick:200,material:'honey'});
+    for(let i=0;i<260;i++)engine.step();
+    const bytes=encodeRecipe(engine.recipe),recipe=decodeRecipe(bytes);
+    expect(bytes[6]).toBe(3);expect(bytes.length).toBeLessThan(2048);
+    expect(recipe).toMatchObject({course:'cascade3d',version:2,ticks:260,events:engine.recipe.events});
+    const replay=new PbfEngine3D({meta,rgba,recipe});
+    for(let i=0;i<recipe.ticks;i++)replay.step();
+    const hash=engine.computeStateHash();
+    expect(hash).toMatch(/^[a-f0-9]{64}$/);expect(replay.computeStateHash()).toBe(hash);
+    console.log({bytes:bytes.length,hash,replay:replay.computeStateHash()});
   });
 });

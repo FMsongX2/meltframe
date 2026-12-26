@@ -15,7 +15,8 @@ it.each(CURATED_MELTS)('round trips $id with its binary identity and lineage',m=
   if(m.parentId)expect(m.lineage.startsWith(`${getCuratedMelt(m.parentId)!.lineage}.`)).toBe(true);
 });
 it('lists the complete espresso tree from any generation',()=>{
-  expect(CURATED_MELTS).toHaveLength(8);
+  expect(CURATED_MELTS).toHaveLength(9);
+  expect(parseRecipe(getCuratedMelt('apple-jelly-3d')!.recipeBase64)).toMatchObject({course:'cascade3d',particleCount:3200,material:'jelly',seed:42});
   expect(getCuratedMelt('apple-jelly-cascade')).toMatchObject({course:'cascade',material:'jelly',lineage:'m07applecascade'});
   expect(getCuratedMelt('toy-jelly-plinko')).toMatchObject({course:'plinko',material:'jelly',lineage:'m08toyplinko'});
   for(const id of ['espresso-honey-root','espresso-mercury-remix'])expect(getCuratedFamily(id).map(m=>m.depth)).toEqual([0,1,2]);
