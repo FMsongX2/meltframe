@@ -16,5 +16,6 @@ This directory records factual evidence of installing and using the AWS Amplify 
 - `preview-deploy.log`: `aws amplifygen3 deploy` output for `preview` (`pzb0x1ond4`, `1m 01s`, 4 migrations applied, `https://preview-rylq--meltframe.amplify.app`).
 - `integrations-production.log`: First-party Bedrock and S3 integration connection to `production` and `integration get` verification showing both environments wired.
 - `production-deploy.log`: `aws amplifygen3 deploy -e production` output (`a8lbou9z32`, `58s`, 4 migrations applied, `https://meltframe.amplify.app`).
+- `production-deploy-w6.log`: Wave 6 `aws amplifygen3 deploy -e production` output (`8i4u4vk3b2`, `48s`, 4 migrations already applied, `https://meltframe.amplify.app`, verified serving `.glb` demos and `/ort/` WASM binaries built via `postinstall`).
 
 Note: Both `preview-deploy.log` and `production-deploy.log` report that local container-based `db lint` was skipped because no verified local `psql` image was present on the machine. To verify row level security directly against the deployed Aurora PostgreSQL 17 instances, `web/scripts/check-rls.mjs` was executed against both environments and passed `9/9` checks on each (anonymous blocking on `quota_counters`, `melts` inserts, `whoami()`, and cross-user isolation for private `assets`).

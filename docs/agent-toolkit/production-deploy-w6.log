@@ -1,0 +1,16 @@
+Deploying to App "meltframe"
+→ Uploading files
+✓ Files uploaded in 2.9s
+
+DeploymentID 8i4u4vk3b2 created in Environment production!
+  Visit:    https://meltframe.amplify.app
+  Monitor:  https://us-east-1.console.aws.amazon.com/amplifygen3/apps/meltframe/deployments/production/8i4u4vk3b2
+  → Queued...
+  → In progress...
+  ✓ Migrations applied in 8.5s (0 applied, 4 skipped)
+  ✓ Built in 29s
+  ✓ Deployed in 8.0s
+  ✓ Deployment succeeded! (48s)
+✓ Backend READY on branch production: no new migrations, 4 already applied; /health answers 200 after 4s
+✓ https://meltframe.amplify.app answers 200 after 7s
+The change reaches all visitors in about 5 to 10 seconds.
