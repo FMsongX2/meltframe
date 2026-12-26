@@ -29,9 +29,9 @@ export default function MeltViewer({id}:{id:string}){
   if(!data)return <main className="collection"><p role="status">{error?'This melt is unavailable or its recipe is invalid.':'Opening replay…'}</p><Link href="/gallery">Browse Gallery</Link></main>;
   const {melt,family}=data;
   const remix=id==='recipe'?`/?s=${melt.scene}&r=${melt.recipeBase64}`:`/?remix=${id}`;
-  return <main className="collection"><div className="row"><h1>{melt.title}</h1>{melt.allowRemix&&<Link className="action primary" href={remix}>Remix Physics in Studio</Link>}</div>
+  return <main className="collection replay"><div className="row"><h1>{melt.title}</h1>{melt.allowRemix&&<Link className="action primary" href={remix}>Remix Physics in Studio</Link>}</div>
     <div className="workspace"><Player melt={melt}/>
-      <aside className="rail lineage"><h3>Remix Family Tree · ltree</h3>
+      <aside className="rail lineage"><h3>Remix Lineage</h3>
         {family.map(member=><Link key={member.id} aria-current={member.id===id?'page':undefined} href={id==='recipe'?`/m/recipe?s=${melt.scene}&r=${melt.recipeBase64}`:`/m/${member.id}`} style={{marginLeft:`${Math.min(member.depth,5)*10}px`}}>
           <small>{member.depth?`Gen ${member.depth}`:'Root'}</small>{member.title}</Link>)}
         <Reactions melt={melt}/>
@@ -42,7 +42,7 @@ function Player({melt}:{melt:MeltDetail}){
   const host=useRef<HTMLDivElement>(null),session=useRef<ReturnType<typeof openSession>|null>(null);
   const [playing,setPlaying]=useState(false),[tick,setTick]=useState(0),[hash,setHash]=useState(''),[digest,setDigest]=useState(''),[error,setError]=useState('');
   const [ready,setReady]=useState(false);
-  const [sound,setSound]=useState(false);
+  const [sound,setSound]=useState(false),[auto,setAuto]=useState(false);
   const vertical=melt.course!=='shelf';
   const total=melt.expectedTicks,ratio=vertical?9/16:isDemo(melt.scene)?4/3:melt.dimensions![0]/melt.dimensions![1];
   useEffect(()=>{
@@ -71,8 +71,12 @@ function Player({melt}:{melt:MeltDetail}){
     setTick(0);setHash('');session.current?.restart();setPlaying(true);
   }
   return <section className="workbench">
-    <div className="stage" style={{aspectRatio:ratio,maxWidth:vertical?'420px':`${ratio*62}vh`,backgroundImage:`url(${melt.thumbnailUrl})`}}><div className="surface" ref={host} style={melt.course==='cascade3d'?{touchAction:'none',cursor:'grab'}:undefined}/></div>
-    {melt.course==='cascade3d'&&<div className="controls transport">Drag to orbit <button disabled={!ready} onClick={()=>session.current?.resetOrbit()}>Reset View</button></div>}
+    <div className="stage" style={{aspectRatio:ratio,maxWidth:vertical?'min(420px, max(240px, calc((100dvh - 215px) * 9 / 16)))':`min(100%, max(320px, calc((100dvh - 235px) * ${ratio})))`,backgroundImage:`url(${melt.thumbnailUrl})`}}><div className="surface" ref={host} style={melt.course==='cascade3d'?{touchAction:'none',cursor:'grab'}:undefined}/></div>
+    {melt.course==='cascade3d'&&<div className="controls transport">
+      <small>Drag canvas to orbit</small>
+      <button disabled={!ready} onClick={()=>{setAuto(false);session.current?.autoOrbit(false);session.current?.resetOrbit();}}>Reset View</button>
+      <button disabled={!ready} aria-pressed={auto} onClick={()=>{session.current?.autoOrbit(!auto);setAuto(!auto);}}>Auto-Orbit</button>
+    </div>}
     {error&&<p role="alert">{error}</p>}
     <div className="controls transport"><button disabled={!ready||!!error||tick===total} onClick={()=>{session.current?.play(!playing);setPlaying(!playing);}}>{playing?'Pause':'Play'}</button>
       <button disabled={!ready} aria-pressed={sound} onClick={()=>{session.current?.unlockAudio();session.current?.setMuted(sound);setSound(!sound);}}>{sound?<Volume2/>:<VolumeX/>}ASMR Sound</button>
@@ -85,17 +89,18 @@ function Player({melt}:{melt:MeltDetail}){
   </section>;
 }
 function Reactions({melt}:{melt:MeltDetail}){
-  const [counts,setCounts]=useState(melt.reactions),[message,setMessage]=useState('Sign in when cloud backend is active to react.'),[busy,setBusy]=useState(false);
+  const curated=melt.source!=='cloud';
+  const [counts,setCounts]=useState(melt.reactions),[busy,setBusy]=useState(false);
+  const [message,setMessage]=useState(curated?'Curated showcase · Reactions unlock on published cloud melts.':'Sign in when cloud backend is active to react.');
   async function react(reaction:keyof typeof counts){
     setBusy(true);
     try{
       const client=backend();
-      if(melt.source!=='cloud'){setMessage('Reactions are available on cloud melts.');return;}
       if(!client||!await getSessionUser())return;
       const {error}=await client.from('melt_reactions').insert({melt_id:melt.id,reaction});
       if(error){setMessage(error.code==='23505'?'You already reacted to this melt.':'Reaction unavailable.');return;}
       setCounts({...counts,[reaction]:counts[reaction]+1});setMessage('Reaction saved.');
     }catch{setMessage('Reaction unavailable.');}finally{setBusy(false);}
   }
-  return <><div className="controls">{(['love','wow','fire'] as const).map(key=><button key={key} disabled={busy} onClick={()=>react(key)}>{key[0].toUpperCase()+key.slice(1)} {counts[key]}</button>)}</div><small role="status">{message}</small></>;
+  return <><div className="controls">{(['love','wow','fire'] as const).map(key=><button key={key} disabled={curated||busy} onClick={()=>react(key)}>{key[0].toUpperCase()+key.slice(1)} {counts[key]}</button>)}</div><small role="status">{message}</small></>;
 }

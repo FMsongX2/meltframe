@@ -7,6 +7,16 @@ export function quantizeLedges(ledges:Ledge[]):Ledge[]{
   return ledges.map(l=>({...l,friction:Math.round(l.friction*255)/255,restitution:Math.round(l.restitution*255)/255,
     points:l.points.map(([x,y])=>[Math.round(x*65535)/65535,Math.round(y*65535)/65535])}));
 }
+export function insertEvent(events:RecipeEvent[],next:number,event:RecipeEvent){
+  let i=events.length;
+  while(i>next&&events[i-1].tick>event.tick)i--;
+  if(event.type==='granularity'){
+    for(let j=i-1;j>=next&&events[j].tick===event.tick;j--){
+      if(events[j].type==='granularity'){events[j]=event;return;}
+    }
+  }
+  events.splice(i,0,event);
+}
 export function encodeRecipe(r:MeltRecipe){
   const course=courseIds.indexOf(r.course??'shelf');
   const out:number[]=[77,70,82,49,course?2:1,1];
@@ -41,6 +51,7 @@ export function encodeRecipe(r:MeltRecipe){
       case 'material':put(3);put(materialIds.indexOf(e.material));break;
       case 'meltWave':put(4);wave(e.wave);break;
       case 'ledges':put(5);ledges(e.ledges);break;
+      case 'granularity':put(8);put(e.granularity);break;
     }
   }
   return Uint8Array.from(out);
@@ -76,6 +87,7 @@ export function decodeRecipe(bytes:Uint8Array):MeltRecipe{
       case 3:event={tick,type:'material',material:material()};break;
       case 4:event={tick,type:'meltWave',wave:wave()};break;
       case 5:event={tick,type:'ledges',ledges:ledges()};break;
+      case 8:event={tick,type:'granularity',granularity:byte()};break;
       default:throw new Error('Unknown event');
     }
     r.events.push(event);

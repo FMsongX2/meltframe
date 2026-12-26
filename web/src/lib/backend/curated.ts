@@ -8,6 +8,7 @@ export type Demo=keyof typeof demos;
 export const isDemo=(scene:string):scene is Demo=>Object.hasOwn(demos,scene);
 export type FamilyMember={id:string;parentId:string|null;lineage:string;depth:number;title:string};
 export type MeltSummary=FamilyMember&{
+  tagline?:string;
   scene:string;course:CourseId;material:MaterialId;recipeBytes:number;recipeHash:string;finalStateHash:string|null;
   thumbnailUrl:string;source:'curated'|'cloud';allowRemix:boolean;publishedAt:string;reactions:Record<'love'|'wow'|'fire',number>;
 };
@@ -39,18 +40,23 @@ export function demoDetail(id:string,title:string,recipe:MeltRecipe,lineage='',p
     thumbnailUrl:`/demos/${recipe.scene}/photo.webp`,source:'curated',allowRemix:true,publishedAt,reactions:{love:0,wow:0,fire:0}};
 }
 const torch=(tick:number,x:number,y:number):RecipeEvent=>({type:'torch',tick,x,y,heat:62000,radius:105});
-const entries:[string,string,string,string|null,MeltRecipe][]=[
-  ['espresso-honey-root','Espresso in Amber','m01espresso',null,buildCuratedRecipe('espresso','honey')],
-  ['espresso-honey-pour','Right Bank Pour','m01espresso.m02espressopour','espresso-honey-root',buildCuratedRecipe('espresso','honey',[{tick:100,type:'gravity',gravity:[420,880]}])],
-  ['espresso-mercury-remix','Silver Sweep','m01espresso.m02espressopour.m03espressomercury','espresso-honey-pour',buildCuratedRecipe('espresso','mercury',[torch(12,25000,30000),torch(24,32000,32000),torch(36,39500,33000),{tick:90,type:'gravity',gravity:[-420,880]}])],
-  ['apple-oil-root','Ruby Impasto','m04appleoil',null,buildCuratedRecipe('apple','oil_paint')],
-  ['apple-mercury-remix','Quicksilver Orchard','m04appleoil.m05applemercury','apple-oil-root',buildCuratedRecipe('apple','mercury',[{type:'stir',tick:155,x:32768,y:42000,radius:180,dx:1500,dy:-900}])],
-  ['toy-molten-root','Kiln Glow','m06toymolten',null,buildCuratedRecipe('toy','molten_glass',[torch(8,32000,24000),torch(60,35000,35500),torch(120,30000,42000)])],
-  ['apple-jelly-cascade','Ruby Apple · Golden Cascade','m07applecascade',null,buildCuratedRecipe('apple','jelly',[],'cascade')],
-  ['toy-jelly-plinko','Ceramic Robot · Plinko Drop','m08toyplinko',null,buildCuratedRecipe('toy','jelly',[],'plinko')],
-  ['apple-jelly-3d','Ruby Apple · 3D Cascade','m09apple3d',null,buildCuratedRecipe('apple','jelly',[],'cascade3d')]
+const entries:[string,string,string,string,string|null,MeltRecipe][]=[
+  ['espresso-honey-root','Espresso in Amber','Amber honey melt on a walnut shelf','m01espresso',null,buildCuratedRecipe('espresso','honey')],
+  ['espresso-honey-pour','Right Bank Pour','Tilted gravity pour across the shelf','m01espresso.m02espressopour','espresso-honey-root',buildCuratedRecipe('espresso','honey',[{tick:100,type:'gravity',gravity:[420,880]}])],
+  ['espresso-mercury-remix','Silver Sweep','Quicksilver sweep · Gen 2 remix','m01espresso.m02espressopour.m03espressomercury','espresso-honey-pour',buildCuratedRecipe('espresso','mercury',[torch(12,25000,30000),torch(24,32000,32000),torch(36,39500,33000),{tick:90,type:'gravity',gravity:[-420,880]}])],
+  ['apple-oil-root','Ruby Impasto','Thick ruby oil impasto on wood','m04appleoil',null,buildCuratedRecipe('apple','oil_paint')],
+  ['apple-mercury-remix','Quicksilver Orchard','Mirror mercury stirred mid-melt','m04appleoil.m05applemercury','apple-oil-root',buildCuratedRecipe('apple','mercury',[{type:'stir',tick:155,x:32768,y:42000,radius:180,dx:1500,dy:-900}])],
+  ['toy-molten-root','Kiln Glow','Radiant molten glass heated by torch','m06toymolten',null,buildCuratedRecipe('toy','molten_glass',[torch(8,32000,24000),torch(60,35000,35500),torch(120,30000,42000)])],
+  ['apple-jelly-cascade','Ruby Apple · Golden Cascade','9:16 jelly cascade over wheel & pegs','m07applecascade',null,buildCuratedRecipe('apple','jelly',[],'cascade')],
+  ['toy-jelly-plinko','Ceramic Robot · Plinko Drop','Bouncy 9:16 Plinko bead pinball','m08toyplinko',null,buildCuratedRecipe('toy','jelly',[],'plinko')],
+  ['apple-jelly-3d','Ruby Apple · 3D Cascade','3D inflated apple pouring as glossy liquid','m09apple3d',null,buildCuratedRecipe('apple','jelly',[],'cascade3d')],
+  ['toy-beads-3d','Ceramic Robot · 3D Liquid-to-Beads','3D robot morphing from liquid to gel to beads','m10toybeads3d',null,buildCuratedRecipe('toy','jelly',[
+    {tick:100,type:'granularity',granularity:128},{tick:190,type:'granularity',granularity:255}
+  ],'cascade3d')]
 ];
-export const CURATED_MELTS=entries.map(([id,title,path,parent,recipe],i)=>demoDetail(id,title,recipe,path,parent,`2026-12-26T0${i}:00:00Z`));
+export const CURATED_MELTS=entries.map(([id,title,tagline,path,parent,recipe],i)=>({
+  ...demoDetail(id,title,recipe,path,parent,`2026-12-26T0${i}:00:00Z`),tagline
+}));
 export const getCuratedMelt=(id:string)=>CURATED_MELTS.find(m=>m.id===id);
 export function getCuratedFamily(id:string){
   const root=getCuratedMelt(id)?.lineage.split('.')[0];

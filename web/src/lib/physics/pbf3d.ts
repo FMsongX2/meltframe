@@ -3,6 +3,7 @@ import {SCALE as S,fromFloat as q,clampInt,sha256HexSync} from './fixed';
 import {sampleInflatedVolume3D} from './inflate3d';
 import {materials,materialIds} from './materials';
 import {MASK_W,MASK_H} from './pbf';
+import {insertEvent} from './recipe';
 import type {AudioTelemetry,EngineOptions,MaterialId,MeltRecipe,Point,RecipeEvent,Wave} from './types';
 import {defaultOrbit,fov} from '../renderer/mat4';
 
@@ -37,9 +38,11 @@ export class PbfEngine3D {
   private readonly sine=new Float64Array(wheel.blades);private readonly cosine=new Float64Array(wheel.blades);
   private torque=0;
   private readonly holes=new Uint8Array(MASK_W*MASK_H);
-  constructor({recipe,rgba,meta,particleCount=3200,seed=42,material='jelly'}:EngineOptions){
+  granularity=0;
+  constructor({recipe,rgba,meta,particleCount=3200,seed=42,material='jelly',granularity=0}:EngineOptions){
     this.recipe=recipe?{...recipe,events:recipe.events.slice()}:{version:2,course:this.course,engine:'pbf-q16-v1',seed,particleCount,ticks:0,material,gravity:[0,980],wave:{active:false,duration:240},lightDirection:meta.lightDirection,ledges:[],scene:meta.id,events:[]};
     this.material=this.recipe.material;this.gravity=this.recipe.gravity;this.wave=this.recipe.wave;
+    if(!recipe&&granularity)this.queueEvent({tick:0,type:'granularity',granularity:clampInt(granularity,0,255)});
     const n=this.count=this.recipe.particleCount,ints=()=>new Int32Array(n);
     this.steps=n<=1200?2:1;
     this.x=ints();this.y=ints();this.z=ints();this.px=ints();this.py=ints();this.pz=ints();
@@ -58,13 +61,12 @@ export class PbfEngine3D {
   }
   queueEvent(event:RecipeEvent){
     if(event.tick<this.tick||!Number.isInteger(event.tick))throw new Error('Invalid tick');
-    const events=this.recipe.events;let i=events.length;
-    while(i>this.nextEvent&&events[i-1].tick>event.tick)i--;
-    events.splice(i,0,event);
+    insertEvent(this.recipe.events,this.nextEvent,event);
   }
   private apply(e:RecipeEvent){
     switch(e.type){
       case 'material':this.material=e.material;return;
+      case 'granularity':this.granularity=clampInt(e.granularity,0,255);return;
       case 'gravity':this.gravity=e.gravity;return;
       case 'meltWave':this.wave=e.wave;return;
       case 'ledges':return;
@@ -127,7 +129,8 @@ export class PbfEngine3D {
   // so the sum of all 28 squared gradients fits exactly in a JS number.
   private solve(){
     const {count,phase,neighbours,sizes,x,y,z,lambda,dx,dy,dz}=this;
-    const cohesion=Math.round(materials[this.material].cohesion*Q);
+    const cohesion=Math.round(materials[this.material].cohesion*Q*(255-this.granularity)/255);
+    const repulseScale=Q+Math.trunc(this.granularity*2);
     for(let i=0;i<count;i++)if(phase[i]){
       let density=0,gx=0,gy=0,gz=0,squares=0;
       for(let k=i*STRIDE,end=k+sizes[i];k<end;k++){
@@ -143,7 +146,7 @@ export class PbfEngine3D {
       for(let k=i*STRIDE,end=k+sizes[i];k<end;k++){
         const j=neighbours[k],a=x[i]-x[j],b=y[i]-y[j],c=z[i]-z[j],r=Math.floor(Math.sqrt(a*a+b*b+c*c));
         if(!r||r>=H)continue;
-        const pressure=lambda[i]+lambda[j]+Math.max(0,Math.trunc((H-2*r)*Q/H))-cohesion;
+        const pressure=lambda[i]+lambda[j]+Math.max(0,Math.trunc((H-2*r)*repulseScale/H))-cohesion;
         const force=Math.trunc((H-r)*pressure/(Q*8));
         sx+=Math.trunc(a*force/r);sy+=Math.trunc(b*force/r);sz+=Math.trunc(c*force/r);
       }
@@ -152,13 +155,13 @@ export class PbfEngine3D {
     for(let i=0;i<count;i++)if(phase[i]){x[i]+=dx[i];y[i]+=dy[i];z[i]+=dz[i];}
   }
   private hit(kind:'wheelHits'|'pegHits'|'ledgeHits',speed:number){
-    if(speed<.0015/this.steps)return;
+    if(speed<.004/this.steps)return;
     const a=this.audio;a[kind]++;a.totalImpacts++;a.impactEnergy+=(speed*60*this.steps)**2;
   }
   private contact(i:number){
     let x=this.x[i]/S,y=this.y[i]/S,z=this.z[i]/S;
     let vx=x-this.px[i]/S,vy=y-this.py[i]/S,vz=z-this.pz[i]/S;
-    const R=particleRadius;
+    const R=particleRadius,g=this.granularity/255;
     if(Math.abs(y-cradle.y)<.04){
       for(let k=0;k<cradle.rods.length+4;k++){
         const alongZ=k>=cradle.rods.length+2,frame=k>=cradle.rods.length;
@@ -171,17 +174,26 @@ export class PbfEngine3D {
         y+=ny*(radius-r);vy+=1.12*speed*ny;this.hit('ledgeHits',speed);
       }
     }
-    if(y>1.32&&y<2.25)for(let k=0;k<chutes.length;k++){
-      const ramp=chutes[k],a=x-ramp.cx,b=y-ramp.cy,c=ramp.cos,s=ramp.sin,t=a*c+b*s,d=b*c-a*s;
+    if(y>1.32&&y<2.29)for(let k=0;k<chutes.length;k++){
+      // Measure t along the leftward tangent (-cos, -sin); positive Y is up.
+      const ramp=chutes[k],a=x-ramp.cx,b=y-ramp.cy,c=ramp.cos,s=ramp.sin,t=-a*c-b*s,d=b*c-a*s;
       if(Math.abs(t)>ramp.length/2+R||d< -ramp.thickness-R||d>ramp.height+R||Math.abs(z)>ramp.zHalf+R)continue;
+      const uphill=-Math.sign(s),over=t*uphill-(ramp.length/2-R);
+      if(over>0&&d>0&&d<ramp.height+R){
+        const impulse=1.15*Math.max(0,-(vx*c+vy*s)*uphill);
+        x+=over*uphill*c;y+=over*uphill*s;
+        vx+=impulse*uphill*c;vy+=impulse*uphill*s;
+      }
       if(Math.abs(z)>ramp.rail-R){z=limit(z,ramp.rail-R);vz*=-.18;}
       if(d<R){
         const speed=Math.max(0,vx*s-vy*c);
         x-=s*(R-d);y+=c*(R-d);vx-=1.05*speed*s;vy+=1.05*speed*c;
         // Viscous wetting at the discharge edge turns the sheet into a
         // downward pour rather than launching it past the next obstacle.
-        const edge=Math.max(0,1-(ramp.length/2+Math.sign(s)*t)/.09);
-        const friction=(.025+.03*materials[this.material].viscosity+.48*edge)/this.steps;
+        const edge=Math.max(0,1-(ramp.length/2+uphill*t)/.09);
+        // Dry rolling resistance remains when the viscous film recedes.
+        const wetting=(.03*materials[this.material].viscosity+.48*edge)*(1-.72*g);
+        const friction=(.025+wetting)/this.steps;
         const loss=(vx*c+vy*s)*friction;
         vx-=loss*c;vy-=loss*s;
         this.hit('ledgeHits',speed);
@@ -197,16 +209,17 @@ export class PbfEngine3D {
         const a=this.cosine[k],b=this.sine[k],t=rx*a+ry*b,d=ry*a-rx*b,half=wheel.bladeThickness/2+R;
         if(t<0||t>wheel.radius+R||Math.abs(d)>=half)continue;
         const side=d<0?-1:1,nx=-b*side,ny=a*side;
-        const speed=Math.max(0,-((vx+omega*ry)*nx+(vy-omega*rx)*ny)),impulse=1.25*speed;
+        const speed=Math.max(0,-((vx+omega*ry)*nx+(vy-omega*rx)*ny)),impulse=(1.25+.24*g)*speed;
         x+=nx*(half-Math.abs(d));y+=ny*(half-Math.abs(d));vx+=nx*impulse;vy+=ny*impulse;
         this.torque-=q((rx*ny-ry*nx)*impulse*60*this.steps);
         this.hit('wheelHits',speed);break;
       }
     }
+    if(y<1.35&&Math.abs(x)>.54){x=limit(x,.54);vx*=-.35;}
     if(y<.8&&y>.47)for(let k=0;k<pegs.length;k++){
       const p=pegs[k],a=x-p.cx,b=y-p.cy,r2=a*a+b*b;
       if(Math.abs(z)>p.zHalf+R||r2>=(p.r+R)**2||!r2)continue;
-      const r=Math.sqrt(r2),nx=a/r,ny=b/r,speed=Math.max(0,-vx*nx-vy*ny),impulse=(1+p.restitution!)*speed;
+      const r=Math.sqrt(r2),nx=a/r,ny=b/r,speed=Math.max(0,-vx*nx-vy*ny),impulse=(1+p.restitution!+.28*g)*speed;
       x+=nx*(p.r+R-r);y+=ny*(p.r+R-r);vx+=nx*impulse;vy+=ny*impulse;this.hit('pegHits',speed);
     }
     if(y<bowl.height){
@@ -222,8 +235,8 @@ export class PbfEngine3D {
       const floor=bowlFloorY(Math.min(r,max)+R)+R;
       if(y<=floor){
         y=floor;
-        if(vy<0&&r<=max){this.hit('ledgeHits',-vy);vy*=-.08;}
-        vx*=.94;vz*=.94;
+        if(vy<0&&r<=max){this.hit('ledgeHits',-vy);vy*=-(.08+.34*g);}
+        const rolling=.94+.03*g;vx*=rolling;vz*=rolling;
       }
     }
     if(Math.abs(x)>.88)vx*=-.25;if(Math.abs(z)>.52)vz*=-.25;if(y>3.12)vy*=-.25;
@@ -233,7 +246,8 @@ export class PbfEngine3D {
   }
   private substep(){
     const {count,x,y,z,px,py,pz,vx,vy,vz,phase,steps}=this;
-    const drag=q(1-(.001+materials[this.material].viscosity*.012)/steps),cap=q(.046/steps);
+    const viscFactor=(255-Math.trunc(this.granularity*180/255))/255;
+    const drag=q(1-(.001+materials[this.material].viscosity*viscFactor*.012)/steps),cap=q(.046/steps);
     const gravity=S*9.8/(980*3600*steps*steps),ax=Math.round(-this.gravity[0]*gravity),ay=Math.round(-this.gravity[1]*gravity);
     for(let i=0;i<count;i++)if(phase[i]){
       px[i]=x[i];py[i]=y[i];pz[i]=z[i];
@@ -263,8 +277,8 @@ export class PbfEngine3D {
     this.recipe.ticks=++this.tick;
   }
   computeStateHash(){
-    const bytes=new Uint8Array(24+28*this.count),view=new DataView(bytes.buffer);let p=0;
-    for(const n of [this.tick,this.count,courseIds.indexOf(this.course),materialIds.indexOf(this.material),this.wheelAngle,this.wheelOmega]){view.setInt32(p,n,true);p+=4;}
+    const bytes=new Uint8Array(28+28*this.count),view=new DataView(bytes.buffer);let p=0;
+    for(const n of [this.tick,this.count,courseIds.indexOf(this.course),materialIds.indexOf(this.material),this.wheelAngle,this.wheelOmega,this.granularity]){view.setInt32(p,n,true);p+=4;}
     for(const field of [this.x,this.y,this.z,this.vx,this.vy,this.vz])for(const n of field){view.setInt32(p,n,true);p+=4;}
     for(const field of [this.temperature,this.phase])for(const n of field){view.setUint16(p,n,true);p+=2;}
     return sha256HexSync(bytes);

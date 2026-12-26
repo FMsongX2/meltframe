@@ -20,16 +20,44 @@ export function autoSegmentBorderBackground(rgba:Uint8ClampedArray,w:number,h:nu
   const [r,g,b]=border(rgba,w,h),n=w*h,queue=new Int32Array(n),labels=new Int32Array(n),mask=new Uint8Array(n);
   const distance=(i:number)=>Math.abs(rgba[4*i]-r)+Math.abs(rgba[4*i+1]-g)+Math.abs(rgba[4*i+2]-b);
   const deviations:number[]=[];
-  for(let i=0;i<n;i++)if(i<w||i>=n-w||i%w===0||i%w===w-1)deviations.push(distance(i));
+  const onBorder=(i:number)=>i<w||i>=n-w||i%w===0||i%w===w-1;
+  for(let i=0;i<n;i++)if(onBorder(i)){
+    queue[deviations.length]=i;
+    deviations.push(distance(i));
+  }
   deviations.sort((a,b)=>a-b);const threshold=Math.max(54,Math.min(225,2*deviations[deviations.length>>1]+30));
-  for(let i=0;i<n;i++)if(distance(i)<threshold||rgba[i*4+3]<128)labels[i]=-1;
+  // Only border-connected background can erase pixels inside the subject.
+  const background=(i:number)=>{
+    if(labels[i]||(distance(i)>=threshold&&rgba[i*4+3]>=128))return false;
+    labels[i]=-1;
+    return true;
+  };
+  let end=0;
+  for(let p=0;p<deviations.length;p++){
+    const i=queue[p];
+    if(background(i))queue[end++]=i;
+  }
+  propagate(queue,end,w,background);
+  const components:{id:number;count:number;touchesBorder:boolean}[]=[];
   let best=0,largest=0;
   for(let i=0;i<n;i++)if(!labels[i]){
-    const id=i+1;labels[i]=id;queue[0]=i;
-    const count=propagate(queue,1,w,j=>{if(labels[j])return false;labels[j]=id;return true;});
+    const id=components.length+1;
+    let touchesBorder=onBorder(i);
+    labels[i]=id;queue[0]=i;
+    const count=propagate(queue,1,w,j=>{
+      if(labels[j])return false;
+      labels[j]=id;
+      touchesBorder ||= onBorder(j);
+      return true;
+    });
+    components.push({id,count,touchesBorder});
     if(count>largest){largest=count;best=id;}
   }
-  for(let i=0;i<n;i++)if(labels[i]===best)mask[i]=255;
+  const minimum=Math.max(25,Math.floor(largest*0.015));
+  for(const {id,count,touchesBorder} of components){
+    queue[id-1]=id===best||(!touchesBorder&&count>=minimum)?255:0;
+  }
+  for(let i=0;i<n;i++)if(labels[i]>0)mask[i]=queue[labels[i]-1];
   const soft=mask.slice();
   for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){
     const i=y*w+x,sum=mask[i-1]+mask[i+1]+mask[i-w]+mask[i+w];

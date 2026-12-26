@@ -1,5 +1,5 @@
 'use client';
-import Link from 'next/link';
+import AppHeader from './AppHeader';
 import {useEffect,useRef,useState,type PointerEvent} from 'react';
 import {Activity,Camera,ChevronRight,Copy,Download,Droplet,Flame,Minus,Pause,Play,RotateCcw,Spline,Upload,Video,Volume2,VolumeX,Waves,Wind} from 'lucide-react';
 import type {CourseId,Ledge,MaterialId,MeltRecipe,Point,WorkerInput} from '../lib/physics/types';
@@ -18,6 +18,11 @@ const tools=[['Heat Torch',Flame],['Stir',Wind],['Ledges',Spline]] as const;
 type Tool=typeof tools[number][0]|'Orbit 3D';
 type Source=keyof typeof demos|Scene;
 const unit=(v:number)=>Math.max(0,Math.min(1,v));
+const grains=['Chunky','Standard','Fine'];
+function grainCounts(is3d:boolean){
+  const mobile=matchMedia('(max-width: 680px)').matches;
+  return is3d?(mobile?[1200,2000,3200]:[1600,3200,5500]):(mobile?[2500,4500,6500]:[4000,8500,12000]);
+}
 
 export default function MeltStudio(){
   const [source,select]=useState<Source>('espresso'),[revision,reset]=useState(0),[file,setFile]=useState<File>();
@@ -43,14 +48,16 @@ export default function MeltStudio(){
       const scene=await demo(recipe.scene,abort.signal,melt,recipe);
       if(abort.signal.aborted)return;
       // Start a new timeline using the last edited controls, not the original gestures.
+      let granularity=0;
       for(const event of recipe.events){
         if(event.type==='material')recipe.material=event.material;
+        if(event.type==='granularity')granularity=event.granularity;
         if(event.type==='gravity')recipe.gravity=event.gravity;
         if(event.type==='ledges')recipe.ledges=event.ledges;
       }
       scene.meta.defaultMaterial=recipe.material;scene.meta.ledges=recipe.ledges;
       setCourse(recipe.course??'shelf');
-      setRemix({...recipe,ticks:0,events:[],wave:{...recipe.wave,active:false}});
+      setRemix({...recipe,ticks:0,events:granularity?[{tick:0,type:'granularity',granularity}]:[],wave:{...recipe.wave,active:false}});
       select(scene);reset(n=>n+1);
     }
     if(id||params.has('r'))restore().catch(()=>{if(!abort.signal.aborted)setError('This recipe could not be remixed. Choose a demo instead.');});
@@ -58,15 +65,16 @@ export default function MeltStudio(){
   },[]);
   function pick(input:HTMLInputElement){setFile(input.files?.[0]);input.value='';}
   return <>
-    <header><div className="nav"><Link href="/" className="brand"><Droplet fill="currentColor"/> MELTFRAME</Link><span className="tag">Every photo has a melting point.</span>
-      <nav><Link href="/" aria-current="page">Studio</Link><Link href="/gallery">Gallery</Link><Link href="/benchmark">Benchmark</Link></nav>
+    <AppHeader active="studio" actions={<>
       {isBackendConfigured()&&!signedIn&&<button onClick={()=>setAuth(true)}>Sign In</button>}
-      <button className="upload" onClick={()=>picker.current?.click()}><Upload/> Upload Photo</button>
+      <button className="upload" aria-label="Upload Photo" onClick={()=>picker.current?.click()}><Upload/><span>Upload Photo</span></button>
       <button className="camera" aria-label="Take a photo" onClick={()=>camera.current?.click()}><Camera/></button>
       <input hidden ref={picker} type="file" accept="image/*" onChange={e=>pick(e.currentTarget)}/>
-      <input hidden ref={camera} type="file" accept="image/*" capture="environment" onChange={e=>pick(e.currentTarget)}/></div></header>
+      <input hidden ref={camera} type="file" accept="image/*" capture="environment" onChange={e=>pick(e.currentTarget)}/>
+    </>}/>
     <main>
-      <div className="scenes"><h1>Studio</h1><div className="controls">{(Object.keys(demos) as (keyof typeof demos)[]).map(id=><button key={id} aria-pressed={source===id} onClick={()=>choose(id)}><span style={{backgroundImage:`url(/demos/${id}/photo.webp)`}}/>{demos[id]}</button>)}</div>
+      <h1 className="sr-only">Studio</h1>
+      <div className="scenes"><div className="controls" role="group" aria-label="Scene">{(Object.keys(demos) as (keyof typeof demos)[]).map(id=><button key={id} aria-pressed={source===id} onClick={()=>choose(id)}><span style={{backgroundImage:`url(/demos/${id}/photo.webp)`}}/>{demos[id]}</button>)}</div>
         <div className="controls courses" role="group" aria-label="Course">{courses.map(([id,label])=><button key={id} aria-pressed={id===course} onClick={()=>{if(id!==course){setCourse(id);choose(source);}}}>{label}</button>)}</div></div>
       {error&&<p role="alert">{error}</p>}
       <Workspace key={revision} course={course} source={source} remix={remix} reset={()=>reset(n=>n+1)}/>
@@ -94,21 +102,43 @@ function Workspace({course,source,reset,remix}:{course:CourseId;source:Source;re
   const [muted,mute]=useState(false);
   const [gravity,setGravity]=useState<Point>(remix?.gravity??[0,980]),[tilted,setTilted]=useState(false);
   const pour=useRef(0);
+  const initial=remix?.events[0];
+  const [granularity,setGranularity]=useState(initial?.type==='granularity'?initial.granularity:0);
+  const granularityPct=Math.round(granularity*100/255);
+  const [density,setDensity]=useState(()=>({
+    preset:remix?grainCounts(is3d).indexOf(remix.particleCount):1,
+    particleCount:remix?.particleCount,material:remix?.material,granularity
+  }));
   useEffect(()=>{
     const abort=new AbortController();
     async function start(){
       const photo=typeof source==='string'?await demo(source,abort.signal):source;
       if(abort.signal.aborted)return;
-      const scene:Scene=vertical&&!remix?{...photo,meta:{...photo.meta,defaultMaterial:'jelly',ledges:[]}}:photo;
+      const defaultMaterial=density.material??(vertical?'jelly':photo.meta.defaultMaterial);
+      const scene:Scene={...photo,meta:{...photo.meta,defaultMaterial,ledges:vertical?[]:photo.meta.ledges}};
+      const recipe:MeltRecipe|undefined=remix&&{...remix,material:defaultMaterial,particleCount:density.particleCount??remix.particleCount,
+        events:density.granularity?[{type:'granularity',tick:0,granularity:density.granularity}]:[]};
       setMaterial(scene.meta.defaultMaterial);setLedges(scene.meta.ledges);
       const worker=new Worker(new URL('../workers/physics.worker.ts',import.meta.url),{type:'module'});
-      try{session.current=openSession(worker,scene,host.current!,hud.current!,notify,()=>setReady(true),{course,recipe:remix,onRecipe:r=>shareRecipe(r,notify)});}
+      try{session.current=openSession(worker,scene,host.current!,hud.current!,notify,()=>setReady(true),{
+        course,recipe,particleCount:density.particleCount,granularity:density.granularity,onRecipe:r=>shareRecipe(r,notify)
+      });}
       catch(error){worker.terminate();throw error;}
     }
     start().catch(e=>{if(!abort.signal.aborted)notify(String(e));});
     return ()=>{cancelAnimationFrame(pour.current);abort.abort();session.current?.dispose();session.current=null;};
-  },[source,remix,course,vertical]);
+  },[source,remix,course,vertical,density]);
   const send=(m:WorkerInput)=>session.current?.send(m);
+  function morph(pct:number){
+    const value=Math.round(pct*2.55);
+    setGranularity(value);send({type:'setGranularity',granularity:value});
+  }
+  function resize(preset:number){
+    if(preset===density.preset)return;
+    setReady(false);setStarted(false);setPlaying(false);setWave(false);setAuto(false);mute(false);
+    setGravity(remix?.gravity??[0,980]);setTilted(false);
+    setDensity({preset,particleCount:grainCounts(is3d)[preset],material,granularity});
+  }
   function play(value:boolean){session.current?.play(value);setPlaying(value);setStarted(true);}
   function melt(){
     session.current?.unlockAudio();
@@ -121,6 +151,7 @@ function Workspace({course,source,reset,remix}:{course:CourseId;source:Source;re
     cancelAnimationFrame(pour.current);
     setTilted(!tilted);
     const start=performance.now(),[x,y]=gravity,targetX=tilted?0:420,targetY=tilted?980:880;
+    if(window.matchMedia('(prefers-reduced-motion: reduce)').matches){steer([targetX,targetY]);return;}
     function advance(now:number){
       const t=unit((now-start)/260),f=t*t*(3-2*t);
       steer([Math.round(x+(targetX-x)*f),Math.round(y+(targetY-y)*f)]);
@@ -154,7 +185,7 @@ function Workspace({course,source,reset,remix}:{course:CourseId;source:Source;re
   }
   return <div className="workspace">
     <div className="workbench">
-      <div className="stage" style={{aspectRatio:ratio,maxWidth:vertical?'420px':`${ratio*70}vh`,backgroundImage:!vertical&&typeof source==='string'?`url(/demos/${source}/photo.webp)`:'none'}}>
+      <div className="stage" style={{aspectRatio:ratio,maxWidth:vertical?'min(420px, max(240px, calc((100dvh - 215px) * 9 / 16)))':`min(100%, max(320px, calc((100dvh - 235px) * ${ratio})))`,backgroundImage:!vertical&&typeof source==='string'?`url(/demos/${source}/photo.webp)`:'none'}}>
         <div ref={host} className="surface" style={is3d?{touchAction:'none',cursor:'grab'}:undefined}/>
         <div hidden={tool==='Orbit 3D'} className={`overlay ${tool==='Ledges'?'shelf':tool==='Stir'?'stir':'heat'}`} onPointerDown={e=>pointer(e,true)} onPointerMove={e=>pointer(e)} onLostPointerCapture={()=>{if(tool==='Ledges'&&drag.current)update(ledges.filter(l=>l.points.some(([x,y])=>x!==l.points[0][0]||y!==l.points[0][1])));drag.current=null;}}>
           <div className="cursor" ref={cursor} style={{width:`${16.6*Math.max(1,1/ratio)}%`}}/>
@@ -163,14 +194,14 @@ function Workspace({course,source,reset,remix}:{course:CourseId;source:Source;re
         {!started&&<button className="primary melt" disabled={!ready} onClick={melt}><Droplet fill="currentColor"/> Melt It <ChevronRight/></button>}
       </div>
       <fieldset className="transport controls" disabled={!ready}>
-        <button aria-pressed={wave} onClick={melt}><Waves/>{wave?'Stop Wave':'Melt / Wave'}</button>
-        <button disabled={!started} onClick={()=>play(!playing)}>{playing?<Pause/>:<Play/>}{playing?'Pause':'Resume'}</button>
+        <button aria-pressed={wave} onClick={melt}><Waves/>{wave?'Stop Wave':'Melt Wave'}</button>
+        <button disabled={!started} onClick={()=>play(!playing)}>{playing?<Pause/>:<Play/>}{!started?'Play':playing?'Pause':'Resume'}</button>
         <button aria-pressed={tilted} onClick={tiltPour}><Droplet/>Tilt Pour</button>
         <button onClick={reset}><RotateCcw/>Reset</button>
         <button aria-pressed={!muted} onClick={()=>{session.current?.unlockAudio();session.current?.setMuted(!muted);mute(!muted);}}>{muted?<VolumeX/>:<Volume2/>}ASMR Sound</button>
         <button onClick={()=>send({type:'requestRecipe'})}><Copy/>Share Recipe</button>
         <button onClick={()=>session.current?.png()}><Download/>Export PNG</button>
-        <button aria-pressed={recording} onClick={()=>record(session.current?.record()??false)}><Video/>{recording?'Stop recording':vertical?'Record Shorts':'Record WebM'}</button>
+        <button aria-pressed={recording} onClick={()=>record(session.current?.record()??false)}><Video/>{recording?'Stop Recording':vertical?'Record Shorts':'Record WebM'}</button>
       </fieldset>
       <div className="hud"><button aria-label="Toggle telemetry" aria-pressed={stats} onClick={()=>toggle(!stats)}><Activity/></button><span hidden={!stats} ref={hud}/>
         <button disabled={!ready} onClick={()=>send({type:'requestStateHash'})}><Copy/>Copy State Hash</button></div>
@@ -179,6 +210,16 @@ function Workspace({course,source,reset,remix}:{course:CourseId;source:Source;re
     <fieldset className="rail" disabled={!ready}>
       <h3>Material</h3>
       <div className="materials">{swatches.map(([id,name,hint])=><button key={id} aria-pressed={material===id} onClick={()=>{setMaterial(id);send({type:'setMaterial',material:id});}}><i className={id}/><span>{name}<small>{hint}</small></span></button>)}</div>
+      <section className="grain">
+        <div className="grain-heading"><h3>Granularity</h3><output>{granularityPct<34?'Liquid':granularityPct<=66?'Gel':'Beads'} · {granularityPct}%</output></div>
+        <input type="range" min={0} max={100} step={1} value={granularityPct} aria-label="Granularity" onChange={e=>morph(e.currentTarget.valueAsNumber)}/>
+        <div className="grain-buttons">{['Liquid','Gel','Beads'].map((name,i)=>
+          <button key={name} aria-pressed={granularityPct===50*i} onClick={()=>morph(50*i)}>{name}</button>)}</div>
+        <h3>Grain Size</h3>
+        <div className="grain-buttons" role="group" aria-label="Grain Size">{grains.map((name,i)=>
+          <button key={name} disabled={recording} aria-pressed={density.preset===i} onClick={()=>resize(i)}>{name}</button>)}</div>
+        <small className="grain-note">Granularity morphs live. Grain size restarts the drop.</small>
+      </section>
       <h3>Tools</h3><div className="tools">
         {is3d&&<button aria-pressed={tool==='Orbit 3D'} onClick={()=>setTool('Orbit 3D')}><Camera/>Orbit 3D</button>}
         {tools.map(([name,Icon])=>is3d&&name==='Ledges'?null:<button key={name} aria-pressed={tool===name} onClick={()=>setTool(name)}><Icon/>{name}</button>)}
@@ -188,7 +229,7 @@ function Workspace({course,source,reset,remix}:{course:CourseId;source:Source;re
         <button aria-pressed={auto} onClick={()=>{session.current?.autoOrbit(!auto);setAuto(!auto);}}>Auto-Orbit</button>
       </div>}
       <p>{tool==='Orbit 3D'?'Drag to orbit the sculpture and course.':tool==='Ledges'?'Drag an endpoint or draw a shelf.':tool==='Stir'?'Drag through liquid to create currents.':'Brush the photo to melt a single area.'}</p>
-      {tool==='Ledges'&&<button onClick={()=>update([])}><Minus/>Clear ledges</button>}
+      {tool==='Ledges'&&<button onClick={()=>update([])}><Minus/>Clear Ledges</button>}
       <GravityCompass gravity={gravity} change={value=>{cancelAnimationFrame(pour.current);setTilted(false);steer(value);}}/>
     </fieldset>
   </div>;

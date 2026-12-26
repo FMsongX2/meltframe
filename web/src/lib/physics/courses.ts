@@ -36,7 +36,7 @@ export function computeCoursePlacement(imgW:number,imgH:number,course:CourseId){
 export const CASCADE3D_SPEC={
   cradle:{y:2.34,xHalf:.38,zHalf:.22,rods:[-.15,-.05,.05,.15],rodRadius:.008,frameRadius:.013},
   chutes:[{cx:-.24,cy:1.96,angle:-.30},{cx:.24,cy:1.56,angle:.30}].map(c=>({
-    ...c,cos:Math.cos(c.angle),sin:Math.sin(c.angle),length:.78,zHalf:.24,rail:.22,height:.12,thickness:.046
+    ...c,cos:Math.cos(c.angle),sin:Math.sin(c.angle),length:.78,zHalf:.24,rail:.22,height:.18,thickness:.046
   })),
   wheel:{cx:0,cy:1.08,cz:0,radius:.26,zHalf:.24,blades:6,bladeThickness:.024,hubRadius:.052},
   pegs:[...row([-.36,-.12,.12,.36],.72,.036,.58),...row([-.46,-.23,0,.23,.46],.54,.033,.58)].map(p=>({...p,zHalf:.26})),

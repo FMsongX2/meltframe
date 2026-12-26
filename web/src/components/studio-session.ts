@@ -28,7 +28,7 @@ function save(blob:Blob,ext:string){
   const link=document.createElement('a');link.href=URL.createObjectURL(blob);link.download=`meltframe.${ext}`;link.click();
   setTimeout(()=>URL.revokeObjectURL(link.href),1000);
 }
-type SessionOptions={course?:CourseId;recipe?:MeltRecipe;onRecipe?:(recipe:MeltRecipe)=>void;onTick?:(tick:number)=>void;onHash?:(hash:string)=>void};
+type SessionOptions={course?:CourseId;recipe?:MeltRecipe;particleCount?:number;granularity?:number;onRecipe?:(recipe:MeltRecipe)=>void;onTick?:(tick:number)=>void;onHash?:(hash:string)=>void};
 export function openSession(worker:Worker,scene:Scene,host:HTMLElement,hud:HTMLElement|null,notify:(s:string)=>void,ready:()=>void,options:SessionOptions={}){
   const {meta,foreground}=scene;
   const rgba=foreground.getContext('2d')!.getImageData(0,0,meta.width,meta.height).data;
@@ -100,7 +100,7 @@ export function openSession(worker:Worker,scene:Scene,host:HTMLElement,hud:HTMLE
     }
     if(f.type!=='frame')return;
     busy=false;renderer.render(f);buffers={mask:f.mask,particles:f.particles};
-    if(playing)asmr.update(f.audio,f.material,f.activeFluidCount,f.particleCount);
+    if(playing)asmr.update(f.audio,f.material,f.activeFluidCount,f.particleCount,f.granularity);
     if(first){first=false;ready();}
     options.onTick?.(f.tick);
     if(hud&&(f.tick%6===0||!playing||f.tick===1))hud.textContent=`${Math.round(f.fps)} FPS   /   Physics ${f.stepMs.toFixed(1)} ms   /   ${f.particleCount.toLocaleString('en-US')} particles   /   ${Math.round(f.meltedRatio*100)}% melted   /   Recipe size ${(f.recipeBytes/1024).toFixed(2)} KB vs 25 MB video`;
@@ -109,7 +109,8 @@ export function openSession(worker:Worker,scene:Scene,host:HTMLElement,hud:HTMLE
   // The worker seeks to recipe.ticks on init. Replay streams the same events from zero.
   const recipe=options.recipe?{...options.recipe,ticks:0}:undefined;
   const mobile=matchMedia('(max-width: 680px)').matches;
-  send({type:'init',rgba,meta,recipe,course,particleCount:orbit?(mobile?2000:3200):(mobile?4500:8500)},[rgba.buffer]);
+  const particleCount=options.particleCount??(orbit?(mobile?2000:3200):(mobile?4500:8500));
+  send({type:'init',rgba,meta,recipe,course,particleCount,granularity:options.granularity,material:meta.defaultMaterial},[rgba.buffer]);
   return {send,play,resetOrbit:()=>orbit?.resetOrbit(),
     autoOrbit(active:boolean){cancelAnimationFrame(spin);if(active){previousTime=performance.now();spin=requestAnimationFrame(rotate);}},
     unlockAudio:asmr.unlock,setMuted:asmr.setMuted,isMuted:asmr.isMuted,getAudioTrack:asmr.getRecordingTrack,

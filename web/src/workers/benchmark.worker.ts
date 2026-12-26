@@ -3,7 +3,7 @@ import {particleTiers,runConservationSuite,runDeterminismCheck,runLedgeStressTes
 
 function progress(message:BenchmarkProgress){self.postMessage(message);}
 self.onmessage=()=>{
-  progress({status:'1 / 8 · Checking mass and pigment across five materials',report:{}});
+  progress({status:'1 / 8 · Checking mass and pigment across six materials',report:{}});
   const conservation=runConservationSuite();
   progress({status:'2 / 8 · Reversing gravity and testing shelf collisions',report:{conservation}});
   const stress=runLedgeStressTest();

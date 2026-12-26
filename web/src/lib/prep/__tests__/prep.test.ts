@@ -31,6 +31,23 @@ describe('photo preparation', () => {
     }
   });
 
+  it('fills enclosed highlights and keeps detached interior details but not border noise', () => {
+    const white = [255, 255, 255, 255], green = [0, 150, 0, 255];
+    const { rgba } = square(white);
+    for (let y = 0; y < 5; y++) for (let x = 0; x < 5; x++) {
+      rgba.set(white, index(22 + x, 22 + y) * 4);
+      rgba.set(green, index(5 + x, 5 + y) * 4);
+      rgba.set(green, index(43 + x, 5 + y) * 4);
+    }
+    rgba.set(green, index(0, 24) * 4);
+    const mask = autoSegmentBorderBackground(rgba, w, h);
+    expect(mask[index(24, 24)]).toBe(255);
+    expect(mask[index(7, 7)]).toBe(255);
+    expect(mask[index(45, 7)]).toBe(0);
+    expect(mask[index(0, 24)]).toBe(0);
+    expect(mask[index(12, 12)]).toBe(0);
+  });
+
   it('isolates a centered red square and allows local erase and add strokes', () => {
     const { rgba, mask: truth } = square([155, 155, 155, 255]);
     rgba.set([240, 0, 0, 255], index(4, 4) * 4);

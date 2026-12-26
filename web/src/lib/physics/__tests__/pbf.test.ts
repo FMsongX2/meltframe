@@ -42,6 +42,39 @@ function pigment(engine: PbfEngine) {
 }
 
 describe('PBF invariants', () => {
+  it.each(['shelf','cascade','cascade3d'] as const)('coalesces pending opcode 8 edits in %s without changing legacy bytes',course=>{
+    const Engine=course==='cascade3d'?PbfEngine3D:PbfEngine;
+    const engine=new Engine({...options,course});
+    const legacy=encodeRecipe(engine.recipe);
+    expect(encodeRecipe(decodeRecipe(legacy))).toEqual(legacy);
+    const hash=engine.computeStateHash();
+    engine.queueEvent({tick:0,type:'granularity',granularity:12});
+    engine.queueEvent({tick:0,type:'material',material:'water'});
+    engine.queueEvent({tick:1,type:'granularity',granularity:255});
+    engine.queueEvent({tick:0,type:'granularity',granularity:128});
+    expect(engine.computeStateHash()).toBe(hash);
+    const bytes=encodeRecipe(engine.recipe);
+    expect(bytes.slice(0,legacy.length-4)).toEqual(legacy.slice(0,-4));
+    expect([...bytes.slice(legacy.length)]).toEqual([0,8,128,0,3,0,1,8,255]);
+    expect(decodeRecipe(bytes).events).toEqual(engine.recipe.events);
+    engine.step();expect(engine.granularity).toBe(128);
+    engine.step();expect(engine.granularity).toBe(255);
+    for(const granularity of [-1,.5,256])expect(()=>encodeRecipe({...engine.recipe,events:[{tick:0,type:'granularity',granularity}]})).toThrow(RangeError);
+  });
+
+  it.each(['shelf','cascade','plinko'] as const)('changes %s trajectories mid-melt and replays every grain',course=>{
+    const init={...options,course,material:'jelly' as const};
+    const engine=new PbfEngine(init),liquid=new PbfEngine(init);
+    for(const e of [engine,liquid])e.queueEvent({type:'meltWave',tick:0,wave:{active:true,duration:60}});
+    engine.queueEvent({tick:30,type:'granularity',granularity:255});
+    const replay=new PbfEngine({...options,recipe:decodeRecipe(encodeRecipe(engine.recipe))});
+    const colors=engine.rgba.slice();
+    for(let t=0;t<180;t++){engine.step();liquid.step();replay.step();}
+    expect(engine.activeFluidCount).toBe(options.particleCount);
+    expect(engine.rgba).toEqual(colors);
+    expect(engine.x).not.toEqual(liquid.x);
+    expect(engine.computeStateHash()).toBe(replay.computeStateHash());
+  });
   it('conserves every benchmark pigment, catches shelf crossings and replays the binary recipe', () => {
     const report = runCoreBenchmark();
     console.log(JSON.stringify(report));
@@ -222,16 +255,21 @@ describe('3D Cascade',()=>{
     expect(cloud.z).toEqual(sampleInflatedVolume3D(image,size,size,400,42).z);
     console.log({vertices,triangles:indices.length/3,minZ:Math.min(...cloud.z),maxZ:Math.max(...cloud.z)});
   });
-  function cascade(){
-    const engine=new PbfEngine3D({...options,particleCount:400,material:'jelly',seed:42});
+  function cascade(granularity=0){
+    const engine=new PbfEngine3D({...options,particleCount:400,material:'jelly',seed:42,granularity});
     engine.queueEvent({type:'meltWave',tick:0,wave:{active:true,duration:240}});
     return engine;
   }
-  it('conserves all 400 jelly particles through the wheel, pegs and curved bowl',()=>{
-    const engine=cascade(),pigment=engine.rgba.slice(),ids=engine.particleId.slice();
+  it.each(['liquid','beads','morph'])('conserves and replays 400 particles through the wheel, pegs and bowl: %s',mode=>{
+    const engine=cascade(mode==='beads'?255:0),pigment=engine.rgba.slice(),ids=engine.particleId.slice();
+    if(mode==='morph'){
+      engine.queueEvent({tick:100,type:'granularity',granularity:128});
+      engine.queueEvent({tick:190,type:'granularity',granularity:255});
+    }
     let pegHits=0,wheelHits=0,minY=Infinity;
     for(let t=0;t<260;t++){
       engine.step();pegHits+=engine.audio.pegHits;wheelHits+=engine.audio.wheelHits;
+      if(t===100&&mode==='morph')expect(engine.granularity).toBe(128);
       for(let i=0;i<400;i++){
         const y=engine.y[i]/SCALE,r=Math.hypot(engine.x[i],engine.z[i])/SCALE;
         minY=Math.min(y,minY);
@@ -242,7 +280,18 @@ describe('3D Cascade',()=>{
     expect(engine.rgba).toEqual(pigment);expect(engine.particleId).toEqual(ids);
     expect(minY).toBeLessThan(.15);expect(pegHits).toBeGreaterThan(0);expect(wheelHits).toBeGreaterThan(0);
     expect(engine.wheelAngle).not.toBe(0);
+    expect(engine.granularity).toBe(mode==='liquid'?0:255);
+    const recipe=decodeRecipe(encodeRecipe(engine.recipe)),replay=new PbfEngine3D({...options,recipe});
+    for(let i=0;i<recipe.ticks;i++)replay.step();
+    expect(engine.computeStateHash()).toMatch(/^[a-f0-9]{64}$/);
+    expect(replay.computeStateHash()).toBe(engine.computeStateHash());
     console.log({minY,pegHits,wheelHits,wheelAngle:engine.wheelAngle,totalImpacts:engine.totalImpacts,hash:engine.computeStateHash()});
+  });
+  it('separates bead trajectories from liquid even with identical seeds',()=>{
+    const liquid=cascade(),beads=cascade(255);
+    for(let t=0;t<120;t++){liquid.step();beads.step();}
+    expect(beads.y).not.toEqual(liquid.y);
+    expect(beads.computeStateHash()).not.toBe(liquid.computeStateHash());
   });
   it('replays a compact course byte 3 recipe bit for bit including orbit-relative gestures',()=>{
     const engine=cascade();

@@ -1,7 +1,7 @@
 'use client';
-import Link from 'next/link';
+import AppHeader from './AppHeader';
 import {useEffect,useRef,useState} from 'react';
-import {Download,Droplet,Play} from 'lucide-react';
+import {Download,Play} from 'lucide-react';
 import {materialLabels} from '../lib/physics/materials';
 import {particleTiers,type BenchmarkProgress,type BenchmarkReport} from '../lib/physics/benchmark';
 
@@ -10,19 +10,21 @@ function Badge({pass}:{pass:boolean}){
 }
 function ScalingChart({points}:{points:BenchmarkReport['scaling']}){
   const budget=16.6,peak=Math.max(budget,...points.map(p=>p.avgMsPerTick));
-  const y=(ms:number)=>190-145*ms/peak;
-  return <svg className="scaling" viewBox="0 0 380 220" role="img" aria-label="Measured milliseconds per physics tick by particle count">
-    <text x="8" y="17">ms / tick</text><text x="372" y="17" textAnchor="end">16.6 ms (60 FPS)</text>
-    <path d="M8 190H372" stroke="#55545c"/>
+  const y=(ms:number)=>210-164*ms/peak;
+  return <svg className="scaling" viewBox="0 0 640 240" role="img" aria-label="Measured milliseconds per physics tick by particle count">
+    <text x="10" y="16">ms / tick</text>
+    <path d="M490 12H512" stroke="#f4f1ea" strokeDasharray="5 4"/>
+    <text x="630" y="16" textAnchor="end">16.6 ms (60 FPS)</text>
+    <path d="M10 210H630" stroke="#55545c"/>
     {particleTiers.map((count,i)=>{
-      const point=points[i],top=point?y(point.avgMsPerTick):190;
-      return <g key={count} transform={`translate(${46+72*i} 0)`} textAnchor="middle">
-        {point&&<><rect x="-21" width="42" y={top} height={190-top} fill="var(--gold)" rx="4"/>
+      const point=points[i],top=point?y(point.avgMsPerTick):210;
+      return <g key={count} transform={`translate(${10+620*(i+.5)/particleTiers.length} 0)`} textAnchor="middle">
+        {point&&<><rect x="-32" width="64" y={top} height={210-top} fill="var(--gold)" rx="4"/>
           <text y={top-7}>{point.avgMsPerTick.toFixed(2)}</text></>}
-        <text y="209">{count/1000}k</text>
+        <text y="230">{count/1000}k</text>
       </g>;
     })}
-    <path d={`M8 ${y(budget)}H372`} stroke="#f4f1ea" strokeDasharray="4 4"/>
+    <path d={`M10 ${y(budget)}H630`} stroke="#f4f1ea" strokeDasharray="5 4"/>
   </svg>;
 }
 function download(report:BenchmarkReport,timestamp:string){
@@ -51,9 +53,7 @@ export default function BenchmarkSuite(){
   }
   const {conservation,stress,determinism,scaling}=state.report;
   return <>
-    <header><div className="nav"><Link href="/" className="brand"><Droplet fill="currentColor"/> MELTFRAME</Link><span className="tag">Every photo has a melting point.</span>
-      <nav><Link href="/">Studio</Link><Link href="/gallery">Gallery</Link><Link href="/benchmark" aria-current="page">Benchmark</Link></nav>
-    </div></header>
+    <AppHeader active="benchmark"/>
     <main className="bench">
       <div className="row"><h1>Benchmark</h1><div className="controls">
         {'complete' in state&&<button onClick={()=>download(state.report,timestamp)}><Download/>Download JSON Report</button>}

@@ -2,6 +2,7 @@ import {PbfEngine,PbfEngine3D,encodeRecipe,MASK_H,MASK_W,SCALE,type EngineOption
 
 const port=self as unknown as {postMessage(message:WorkerOutput,transfer?:Transferable[]):void};
 let options:EngineOptions,engine:PbfEngine|PbfEngine3D,playing=false,last=0,size=0;
+let previewGranularity=0;
 function frame(stepMs:number,buffers?:Buffers){
   const particles=buffers?.particles??new Float32Array(engine.count*8),mask=buffers?.mask??new Uint8Array(MASK_W*MASK_H);
   let meltFrontY:number|undefined,radius:number;
@@ -9,7 +10,7 @@ function frame(stepMs:number,buffers?:Buffers){
   else{engine.fillRenderBuffer(particles,mask);radius=engine.h/SCALE/1024;}
   const now=performance.now();
   if(!size)size=encodeRecipe(engine.recipe).length;
-  port.postMessage({type:'frame',course:engine.course,is3d:engine instanceof PbfEngine3D,meltFrontY,wheelAngle:engine.wheelAngle,wheelOmega:engine.wheelOmega,audio:engine.audio,particles,mask,tick:engine.tick,particleCount:engine.count,meltedRatio:engine.meltedRatio,activeFluidCount:engine.activeFluidCount,material:engine.material,recipeBytes:size,stepMs,fps:last&&playing?1000/(now-last):0,radius},[particles.buffer,mask.buffer]);
+  port.postMessage({type:'frame',granularity:previewGranularity/255,course:engine.course,is3d:engine instanceof PbfEngine3D,meltFrontY,wheelAngle:engine.wheelAngle,wheelOmega:engine.wheelOmega,audio:engine.audio,particles,mask,tick:engine.tick,particleCount:engine.count,meltedRatio:engine.meltedRatio,activeFluidCount:engine.activeFluidCount,material:engine.material,recipeBytes:size,stepMs,fps:last&&playing?1000/(now-last):0,radius},[particles.buffer,mask.buffer]);
   last=now;
 }
 function queue(event:RecipeEvent){engine.queueEvent(event);size=0;}
@@ -23,6 +24,13 @@ self.onmessage=({data:m}:MessageEvent<WorkerInput>)=>{
       engine=new Engine({...options,recipe});
       const ticks=engine.recipe.ticks;
       for(let i=0;i<ticks;i++)engine.step();
+      previewGranularity=engine.granularity;
+      if(engine.tick===0){
+        for(const event of engine.recipe.events){
+          if(event.tick>0)break;
+          if(event.type==='granularity')previewGranularity=event.granularity;
+        }
+      }
       frame(0);return;
     }
     const tick=engine.tick;
@@ -33,7 +41,14 @@ self.onmessage=({data:m}:MessageEvent<WorkerInput>)=>{
         // count=0 is the animation-frame ping. Explicit manual steps also work while paused.
         const n=m.count||(playing?1:0),start=performance.now();
         for(let i=0;i<n;i++)engine.step();
+        if(n)previewGranularity=engine.granularity;
         frame((performance.now()-start)/Math.max(1,n),m.buffers);break;
+      }
+      case 'setGranularity':{
+        const granularity=Math.max(0,Math.min(255,Math.round(m.granularity)));
+        queue({tick,type:'granularity',granularity});previewGranularity=granularity;
+        if(!playing)frame(0);
+        break;
       }
       case 'setGravity':queue({tick,type:'gravity',gravity:m.gravity});break;
       case 'setMaterial':queue({tick,type:'material',material:m.material});break;

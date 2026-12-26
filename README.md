@@ -18,6 +18,10 @@ The flagship melting interaction requires **zero login, zero inference latency, 
 3. Every melt compiles into a **canonical binary recipe** (`MFR1` v1/v2 format) typically under **1 KB** (measured: **939–945 bytes** for 80 interaction events plus a melt wave—**26,624x smaller** than a 25 MB video) with bit-identical SHA-256 replay hashes verified across Node.js and Chromium.
 4. Optional **9:16 vertical satisfying courses** (`Golden Cascade` with a real fluid-momentum-driven 6-blade golden waterwheel, opposing gold-trimmed marble chutes, brass Plinko pegs, and crystal glass catch bowl; `Plinko Drop`; and **True `3D Cascade`** built with zero-dependency linear-time 2D EDT silhouette inflation, a Q16.16 3D PBF solver, raw WebGL2 `DEPTH_TEST` + `gl_FragDepth` sphere impostors, translucent revolved glass bowl, and 360° orbit camera) pair with a **procedural Web Audio ASMR foley engine** (zero external audio files) baked directly into exported WebM Shorts recordings.
 
+**Wave 5: Granularity.** Drag the slider continuously from **0% Pure Liquid** through **50% Gel** to **100% Crisp Beads** in real time. In 3D, screen-space fluid rendering (SSFR) uses 32-bit `R32F` depth, narrow-range bilateral filtering and background refraction, then blends toward analytical bead normals. Dual-lobe highlights and stronger absorption give droplets a glossy finish. Honey and Jelly tint the refracted scene without hiding the geometry behind them. In 2.5D, a full-resolution glossy bead pass complements the five-pass liquid renderer.
+
+Granularity changes cohesion, repulsion, drag and restitution in the deterministic Q16.16 simulation and drives procedural ASMR bead clinks. Backward-compatible binary recipe opcode `8` records slider changes. **Grain Size** separately controls particle count (`Chunky`, `Standard`, `Fine`). Try the raised 3D chute guardrails and lower funnel in the tenth curated showcase, `toy-beads-3d`.
+
 Amazon Bedrock (`Nova 2 Lite`), Amazon S3, and AWS Amplify Gen 3 managed Aurora PostgreSQL 17 power scene physics estimation, immutable asset storage, authenticated publishing, `ltree` remix lineage trees, and `pgvector` similarity discovery.
 
 ## Architecture
@@ -45,7 +49,7 @@ flowchart LR
 
 ## Measured Benchmarks
 
-All figures below were measured directly on this repository (macOS arm64, Vitest Node & live Chromium `/benchmark` suite):
+Recorded results from local checks, Chromium `/benchmark` runs and live Studio QA on macOS arm64:
 
 | Metric | Measured Result |
 |---|---|
@@ -58,12 +62,16 @@ All figures below were measured directly on this repository (macOS arm64, Vitest
 | Golden Cascade (`8,500` particles, 300 ticks) | **987 wheel hits**, **7,056 in bowl**, **0 bowl escapes**, **53 FPS live** |
 | Plinko Drop (`8,500` particles, 300 ticks) | **8,496 in bowl**, **0 bowl escapes**, **36 FPS live** |
 | One-way ledge stress test | **16,498 contacts**, **0 tunneling crossings** |
-| True `3D Cascade` (`3,200` 3D particles, raw WebGL2) | **59–63 FPS / 3.0 ms physics** (`234` peg hits, `486` wheel hits in 400p test, **0 bowl leaks**) |
+| Live `3D Cascade` (`3,200` particles) | **63 FPS / 3.0 ms physics** |
+| Live `3D Cascade` (`5,500` particles, Fine) | **56 FPS / 3.0 ms physics** |
+| `3D Cascade` simulation (400 particles, 260 ticks) | `234` peg hits, `486` wheel hits, **0 bowl leaks** |
+| Desktop and mobile QA | **0 console or WebGL errors**, **0 clipped controls** |
+| Wave 5 verification | Vitest **53/53**; `tsc --noEmit` and `eslint` passed; `next build` **11/11 routes** |
 | Canonical binary recipe (80 interactions + melt wave) | **939 B** (v1 shelf) / **945 B** (v2 cascade/plinko) / **96 B** (v2 `cascade3d` demo) |
 | Procedural Web Audio ASMR in recorded WebM | Decodable Opus audio track verified (**peak 0.2395**; omitted when muted) |
 | Cross-engine deterministic replay (Node Vitest vs Chrome V8) | **Bit-identical SHA-256** at ticks 60, 120, and 240 |
 
-Reproduce these live in the browser at `/benchmark` or via `npm test`.
+Use `/benchmark` or `npm test` for simulation checks. Measure live frame rates and inspect controls in the Studio.
 
 ## Prior Art Comparison
 

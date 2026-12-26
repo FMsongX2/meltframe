@@ -43,7 +43,7 @@ export class CourseContacts {
     const vx=e.vx[i]+Math.trunc(e.wheelOmega*ry/(2*SCALE)),vy=e.vy[i]-Math.trunc(e.wheelOmega*rx/(2*SCALE));
     const incoming=-Math.trunc((vx*nx+vy*ny)/SCALE);
     if(incoming<=0)return;
-    const impulse=Math.trunc(incoming*(100+bounce+(e.material==='jelly'?12:0))/100);
+    const impulse=Math.trunc(incoming*(100+bounce+Math.trunc(e.granularity*28/255)+(e.material==='jelly'?12:0))/100);
     const ix=Math.trunc(impulse*nx/SCALE),iy=Math.trunc(impulse*ny/SCALE);
     e.vx[i]+=ix;e.vy[i]+=iy;
     if(w)this.torque+=Math.trunc((ry*ix-rx*iy)/SCALE);
@@ -72,7 +72,7 @@ export class CourseContacts {
     for(let j=1;j<floor.length;j++){
       const a=floor[j-1],b=floor[j];if(u>b.x)continue;
       const bottom=a.y+Math.trunc((u-a.x)*(b.y-a.y)/(b.x-a.x))-2;
-      if(y[i]>bottom){y[i]=bottom;vy[i]=-Math.trunc(Math.abs(vy[i])*.18);}
+      if(y[i]>bottom){y[i]=bottom;vy[i]=-Math.trunc(Math.abs(vy[i])*((18+Math.trunc(e.granularity*24/255))/100));}
       break;
     }
   }

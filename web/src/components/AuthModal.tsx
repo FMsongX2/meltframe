@@ -1,5 +1,6 @@
 'use client';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
+import {X} from 'lucide-react';
 import {backend,getSessionUser} from '../lib/backend/browser';
 
 export default function AuthModal({close,authenticated}:{close:()=>void;authenticated:()=>void}){
@@ -20,7 +21,7 @@ export default function AuthModal({close,authenticated}:{close:()=>void;authenti
     finally{setBusy(false);}
   }
   return <dialog className="auth" ref={dialog} onCancel={close} aria-labelledby="auth-title">
-    <div className="row"><h2 id="auth-title">{signup?'Sign Up':'Sign In'}</h2><button onClick={close}>Close</button></div>
+    <div className="row"><h2 id="auth-title">{signup?'Sign Up':'Sign In'}</h2><button onClick={close} aria-label="Close"><X/></button></div>
     <form onSubmit={submit}>
       <label>Email<input required type="email" name="email" autoComplete="email"/></label>
       <label>Password<input required type="password" name="password" autoComplete={signup?'new-password':'current-password'}/></label>

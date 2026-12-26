@@ -1,6 +1,6 @@
 import {clampInt,fromFloat,PCG32,SCALE,sha256HexSync} from './fixed';
 import {materialIds,materials} from './materials';
-import {quantizeLedges} from './recipe';
+import {insertEvent,quantizeLedges} from './recipe';
 import {LedgeField} from './sdf';
 import {computeCoursePlacement,courseIds,getCourseSpec} from './courses';
 import {CourseContacts} from './course-contacts';
@@ -45,7 +45,8 @@ export class PbfEngine {
   wheelAngle=0;wheelOmega=0;
   readonly audio:AudioTelemetry={pegHits:0,wheelHits:0,ledgeHits:0,impactEnergy:0,meanSpeed:0,totalImpacts:0,wheelAngle:0};
   get totalImpacts(){return this.audio.totalImpacts;}
-  constructor({rgba,meta,particleCount=8500,material=meta.defaultMaterial,seed=42,recipe,course='shelf'}:EngineOptions){
+  granularity=0;
+  constructor({rgba,meta,particleCount=8500,material=meta.defaultMaterial,seed=42,recipe,course='shelf',granularity=0}:EngineOptions){
     const {width,height}=meta;
     this.course=course=recipe?.course??course;
     const spec=getCourseSpec(course,width,height,meta.ledges),vertical=course!=='shelf';
@@ -59,6 +60,7 @@ export class PbfEngine {
     if(!Number.isInteger(n)||n<1||n>65535)throw new Error('Invalid particle count');
     this.recipe=recipe?{...recipe,course,events:recipe.events.slice()}:{version:vertical?2:1,course,engine:'pbf-q16-v1',seed,particleCount:n,ticks:0,material,gravity:[0,980],wave:{active:false,duration:240},lightDirection:meta.lightDirection.map(x=>Math.round(x*127)/127) as RGB,ledges:vertical?[]:quantizeLedges(meta.ledges),scene:meta.id,events:[]};
     this.material=this.recipe.material;this.wave=this.recipe.wave;this.gravity=this.recipe.gravity;
+    if(!recipe&&granularity)this.queueEvent({tick:0,type:'granularity',granularity:clampInt(granularity,0,255)});
     this.field=new LedgeField(this.worldW,this.worldH,vertical?this.fixedLedges:this.recipe.ledges);
     const ints=()=>new Int32Array(n),shorts=()=>new Uint16Array(n);
     this.x=ints();this.y=ints();this.px=ints();this.py=ints();this.vx=ints();this.vy=ints();this.restX=ints();this.restY=ints();
@@ -122,13 +124,12 @@ export class PbfEngine {
   queueEvent(event:RecipeEvent){
     if(event.tick<this.tick||!Number.isInteger(event.tick))throw new Error('Invalid tick');
     if(event.type==='ledges')event={...event,ledges:quantizeLedges(event.ledges)};
-    const events=this.recipe.events;let p=events.length;
-    while(p>this.nextEvent&&events[p-1].tick>event.tick)p--;
-    events.splice(p,0,event);
+    insertEvent(this.recipe.events,this.nextEvent,event);
   }
   private apply(e:RecipeEvent){
     switch(e.type){
       case 'material':this.material=e.material;return;
+      case 'granularity':this.granularity=clampInt(e.granularity,0,255);return;
       case 'gravity':this.gravity=e.gravity;return;
       case 'ledges':this.field=new LedgeField(this.worldW,this.worldH,[...this.fixedLedges,...e.ledges]);return;
       case 'meltWave':this.wave=e.wave;this.start=this.tick;return;
@@ -217,7 +218,11 @@ export class PbfEngine {
     const acceleration=this.contacts?4:1;
     const ax=Math.round(this.gravity[0]*SCALE*acceleration/14400),ay=Math.round(this.gravity[1]*SCALE*acceleration/14400);
     const limit=this.contacts?8*SCALE:Math.floor(.4*h);
-    const drag=Q-Math.round(m.viscosity*m.viscosity*290),tensile=Math.round(m.tensileK*Q),cohesion=Math.round(m.cohesion*Q),viscosity=Math.round(m.viscosity*Q);
+    const g=this.granularity,viscScale=255-Math.trunc(g*190/255);
+    const visc=g?m.viscosity*viscScale/255:m.viscosity;
+    const drag=Q-Math.round(visc*visc*290),tensile=Math.round((m.tensileK+.032*g/255)*Q);
+    const cohesion=Math.round(g?m.cohesion*Q*(255-g)/255:m.cohesion*Q);
+    const viscosity=Math.round(g?m.viscosity*Q*viscScale/255:m.viscosity*Q);
     for(let i=0;i<count;i++){
       if(!phase[i]){x[i]=this.restX[i];y[i]=this.restY[i];vx[i]=vy[i]=this.lambda[i]=0;continue;}
       px[i]=x[i];py[i]=y[i];
@@ -281,8 +286,8 @@ export class PbfEngine {
     a.meanSpeed=speed/(SCALE*Math.max(1,this.activeFluidCount));
   }
   computeStateHash(){
-    const bytes=new Uint8Array(24+20*this.count),view=new DataView(bytes.buffer);let p=0;
-    for(const n of [this.tick,this.count,materialIds.indexOf(this.material),courseIds.indexOf(this.course),this.wheelAngle,this.wheelOmega]){view.setUint32(p,n,true);p+=4;}
+    const bytes=new Uint8Array(28+20*this.count),view=new DataView(bytes.buffer);let p=0;
+    for(const n of [this.tick,this.count,materialIds.indexOf(this.material),courseIds.indexOf(this.course),this.wheelAngle,this.wheelOmega,this.granularity]){view.setUint32(p,n,true);p+=4;}
     for(const field of [this.x,this.y,this.vx,this.vy])for(const n of field){view.setInt32(p,n,true);p+=4;}
     for(const field of [this.temperature,this.phase])for(const n of field){view.setUint16(p,n,true);p+=2;}
     return sha256HexSync(bytes);
