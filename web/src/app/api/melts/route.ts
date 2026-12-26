@@ -27,6 +27,7 @@ export async function POST(request:Request){
   let recipe,bytes;
   try{recipe=parseRecipe(recipeBase64);bytes=Buffer.from(encodeRecipe(recipe));}
   catch{return failure('Invalid binary recipe.',400);}
+  if(parsed.data.course&&parsed.data.course!==recipe.course)return failure('Recipe course mismatch.',400);
   if(bytes.length>65536)return failure('Recipe exceeds 65536 bytes.',400);
   const db=adminBackend()!,id=crypto.randomUUID();
   let lineage=formatLtreeLabel(id);
@@ -43,7 +44,7 @@ export async function POST(request:Request){
       lineage=`${parent.lineage}.${lineage}`;
     }
     const {error}=await db.from('melts').insert({id,owner_id:owner,parent_id:parentId,lineage,title,visibility,allow_remix:allowRemix,foreground_id:foregroundId,mask_id:maskId,plate_id:plateId,thumbnail_id:thumbnailId,
-      engine_version:recipe.engine,material:recipe.material,recipe:`\\x${bytes.toString('hex')}`,final_state_hash:`\\x${finalStateHash}`,published_at:visibility==='public'?new Date().toISOString():null});
+      engine_version:recipe.engine,course:recipe.course??'shelf',material:recipe.material,recipe:`\\x${bytes.toString('hex')}`,final_state_hash:`\\x${finalStateHash}`,published_at:visibility==='public'?new Date().toISOString():null});
     if(error)return failure('Could not publish melt.',503);
     return Response.json({id,lineage,url:`/m/${id}`});
   }catch{return failure('Publishing unavailable.',503);}

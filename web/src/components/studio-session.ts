@@ -1,5 +1,8 @@
 import {decodeImage,surface,type Scene} from '../lib/prep';
-import type {Buffers,DemoMeta,MeltRecipe,WorkerInput,WorkerOutput} from '../lib/physics/types';
+import type {Buffers,CourseId,DemoMeta,MeltRecipe,WorkerInput,WorkerOutput} from '../lib/physics/types';
+import {getCourseSpec} from '../lib/physics/courses';
+import {createAsmrEngine} from '../lib/audio/asmr';
+import {createCascadeBackplate,buildCourseForegroundCanvas} from '../lib/renderer/cascade-art';
 import {isDemo,type MeltDetail} from '../lib/backend/curated';
 import {createFluidRenderer} from '../lib/renderer/webgl-fluid';
 
@@ -24,14 +27,19 @@ function save(blob:Blob,ext:string){
   const link=document.createElement('a');link.href=URL.createObjectURL(blob);link.download=`meltframe.${ext}`;link.click();
   setTimeout(()=>URL.revokeObjectURL(link.href),1000);
 }
-type SessionOptions={recipe?:MeltRecipe;onRecipe?:(recipe:MeltRecipe)=>void;onTick?:(tick:number)=>void;onHash?:(hash:string)=>void};
+type SessionOptions={course?:CourseId;recipe?:MeltRecipe;onRecipe?:(recipe:MeltRecipe)=>void;onTick?:(tick:number)=>void;onHash?:(hash:string)=>void};
 export function openSession(worker:Worker,scene:Scene,host:HTMLElement,hud:HTMLElement|null,notify:(s:string)=>void,ready:()=>void,options:SessionOptions={}){
   const {meta,foreground}=scene;
   const rgba=foreground.getContext('2d')!.getImageData(0,0,meta.width,meta.height).data;
   let playing=false,raf=0,last=0,busy=true,first=true,buffers:Buffers|undefined,recorder:MediaRecorder|undefined;
   let restarting=false;
   const send=(message:WorkerInput,transfer:Transferable[]=[])=>worker.postMessage(message,transfer);
-  const renderer=createFluidRenderer(host,scene,()=>{if(!busy)ping();});
+  const course=options.recipe?.course??options.course??'shelf',asmr=createAsmrEngine();
+  const {width,height}=getCourseSpec(course,meta.width,meta.height,meta.ledges);
+  const display=course==='shelf'?scene:{...scene,meta:{...meta,width,height},
+    plate:createCascadeBackplate(course,width,height),
+    foreground:buildCourseForegroundCanvas(foreground,meta.width,meta.height,course,width,height)};
+  const renderer=createFluidRenderer(host,display,()=>{if(!busy)ping();},course);
   function ping(){
     busy=true;send({type:'stepTicks',count:0,buffers},buffers?[buffers.mask.buffer,buffers.particles.buffer]:[]);buffers=undefined;
   }
@@ -42,6 +50,7 @@ export function openSession(worker:Worker,scene:Scene,host:HTMLElement,hud:HTMLE
   }
   function play(value:boolean){
     playing=value;send({type:value?'play':'pause'});
+    if(!value)asmr.pause();
     if(value&&!raf&&!busy)raf=requestAnimationFrame(pulse);
   }
   worker.onerror=e=>{play(false);notify(e.message||'Physics worker unavailable.');};
@@ -59,6 +68,7 @@ export function openSession(worker:Worker,scene:Scene,host:HTMLElement,hud:HTMLE
     }
     if(f.type!=='frame')return;
     busy=false;renderer.render(f);buffers={mask:f.mask,particles:f.particles};
+    if(playing)asmr.update(f.audio,f.material,f.activeFluidCount,f.particleCount);
     if(first){first=false;ready();}
     options.onTick?.(f.tick);
     if(hud&&(f.tick%6===0||!playing||f.tick===1))hud.textContent=`${Math.round(f.fps)} FPS   /   Physics ${f.stepMs.toFixed(1)} ms   /   ${f.particleCount.toLocaleString('en-US')} particles   /   ${Math.round(f.meltedRatio*100)}% melted   /   Recipe size ${(f.recipeBytes/1024).toFixed(2)} KB vs 25 MB video`;
@@ -66,21 +76,29 @@ export function openSession(worker:Worker,scene:Scene,host:HTMLElement,hud:HTMLE
   };
   // The worker seeks to recipe.ticks on init. Replay streams the same events from zero.
   const recipe=options.recipe?{...options.recipe,ticks:0}:undefined;
-  send({type:'init',rgba,meta,recipe,particleCount:matchMedia('(max-width: 680px)').matches?4500:8500},[rgba.buffer]);
+  send({type:'init',rgba,meta,recipe,course,particleCount:matchMedia('(max-width: 680px)').matches?4500:8500},[rgba.buffer]);
   return {send,play,
+    unlockAudio:asmr.unlock,setMuted:asmr.setMuted,isMuted:asmr.isMuted,getAudioTrack:asmr.getRecordingTrack,
     restart(){restarting=true;busy=true;send({type:'reset'});play(true);},
     async png(){const blob=await renderer.exportPng();if(blob)save(blob,'png');else notify('Could not capture this frame.');},
     record(){
-      if(recorder){recorder.stop();recorder=undefined;return false;}
-      if(typeof MediaRecorder==='undefined'||!MediaRecorder.isTypeSupported('video/webm')||!renderer.canvas.captureStream){notify('WebM recording is unavailable in this browser. Export a PNG instead.');return false;}
-      const stream=renderer.canvas.captureStream(30),chunks:Blob[]=[];
+      if(recorder){recorder.stop();recorder=undefined;renderer.stopCapture();return false;}
+      if(typeof MediaRecorder==='undefined'||!MediaRecorder.isTypeSupported('video/webm')||!HTMLCanvasElement.prototype.captureStream){notify('WebM recording is unavailable in this browser. Export a PNG instead.');return false;}
+      const stream=renderer.getCaptureCanvas().captureStream(30),chunks:Blob[]=[];
       try{
-        recorder=new MediaRecorder(stream,{mimeType:'video/webm'});
+        if(!asmr.isMuted())asmr.unlock();
+        const track=asmr.getRecordingTrack()?.clone();
+        if(track)stream.addTrack(track);
+        try{recorder=new MediaRecorder(stream,{mimeType:'video/webm'});}
+        catch(error){
+          if(!track)throw error;
+          stream.removeTrack(track);track.stop();recorder=new MediaRecorder(stream,{mimeType:'video/webm'});
+        }
         recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
         recorder.onstop=()=>{stream.getTracks().forEach(t=>t.stop());if(chunks.length)save(new Blob(chunks,{type:'video/webm'}),'webm');};
         recorder.start();return true;
-      }catch{stream.getTracks().forEach(t=>t.stop());recorder=undefined;notify('Recording is unavailable.');return false;}
+      }catch{renderer.stopCapture();stream.getTracks().forEach(t=>t.stop());recorder=undefined;notify('Recording is unavailable.');return false;}
     },
-    dispose(){cancelAnimationFrame(raf);if(recorder?.state==='recording')recorder.stop();worker.terminate();renderer.dispose();}
+    dispose(){cancelAnimationFrame(raf);if(recorder?.state==='recording')recorder.stop();worker.terminate();renderer.dispose();asmr.dispose();}
   };
 }

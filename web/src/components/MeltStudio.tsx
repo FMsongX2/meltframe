@@ -1,8 +1,8 @@
 'use client';
 import Link from 'next/link';
 import {useEffect,useRef,useState,type PointerEvent} from 'react';
-import {Activity,Camera,ChevronRight,Copy,Download,Droplet,Flame,Minus,Pause,Play,RotateCcw,Spline,Upload,Video,Waves,Wind} from 'lucide-react';
-import type {Ledge,MaterialId,MeltRecipe,Point,WorkerInput} from '../lib/physics/types';
+import {Activity,Camera,ChevronRight,Copy,Download,Droplet,Flame,Minus,Pause,Play,RotateCcw,Spline,Upload,Video,Volume2,VolumeX,Waves,Wind} from 'lucide-react';
+import type {CourseId,Ledge,MaterialId,MeltRecipe,Point,WorkerInput} from '../lib/physics/types';
 import {encodeRecipe,recipeToBase64Url} from '../lib/physics/recipe';
 import {demos,isDemo,parseRecipe,sharedRecipe,type MeltDetail} from '../lib/backend/curated';
 import {getSessionUser,isBackendConfigured} from '../lib/backend/browser';
@@ -12,7 +12,8 @@ import {demo,openSession} from './studio-session';
 import UploadPrepModal from './UploadPrepModal';
 import GravityCompass from './GravityCompass';
 
-const swatches:[MaterialId,string,string][]=[['honey','Honey','Amber ribbons'],['mercury','Mercury','Mirror beads'],['oil_paint','Oil Paint','Rich pigment'],['water','Water','Clear splash'],['molten_glass','Molten Glass','Radiant folds']];
+const courses:[CourseId,string][]=[['shelf','Photo Shelf'],['cascade','Golden Cascade'],['plinko','Plinko Drop']];
+const swatches:[MaterialId,string,string][]=[['jelly','Jelly','Glossy bounce'],['honey','Honey','Amber ribbons'],['mercury','Mercury','Mirror beads'],['oil_paint','Oil Paint','Rich pigment'],['water','Water','Clear splash'],['molten_glass','Molten Glass','Radiant folds']];
 const tools=[['Heat Torch',Flame],['Stir',Wind],['Ledges',Spline]] as const;
 type Tool=typeof tools[number][0];
 type Source=keyof typeof demos|Scene;
@@ -23,6 +24,7 @@ export default function MeltStudio(){
   const picker=useRef<HTMLInputElement>(null),camera=useRef<HTMLInputElement>(null);
   const [auth,setAuth]=useState(false),[signedIn,setSignedIn]=useState(false),[error,setError]=useState('');
   const [remix,setRemix]=useState<MeltRecipe>();
+  const [course,setCourse]=useState<CourseId>('shelf');
   const loading=useRef<AbortController|null>(null);
   function choose(s:Source){loading.current?.abort();setError('');setRemix(undefined);select(s);reset(n=>n+1);setFile(undefined);}
   useEffect(()=>{
@@ -47,6 +49,7 @@ export default function MeltStudio(){
         if(event.type==='ledges')recipe.ledges=event.ledges;
       }
       scene.meta.defaultMaterial=recipe.material;scene.meta.ledges=recipe.ledges;
+      setCourse(recipe.course??'shelf');
       setRemix({...recipe,ticks:0,events:[],wave:{...recipe.wave,active:false}});
       select(scene);reset(n=>n+1);
     }
@@ -63,9 +66,10 @@ export default function MeltStudio(){
       <input hidden ref={picker} type="file" accept="image/*" onChange={e=>pick(e.currentTarget)}/>
       <input hidden ref={camera} type="file" accept="image/*" capture="environment" onChange={e=>pick(e.currentTarget)}/></div></header>
     <main>
-      <div className="scenes"><h1>Studio</h1><div className="controls">{(Object.keys(demos) as (keyof typeof demos)[]).map(id=><button key={id} aria-pressed={source===id} onClick={()=>choose(id)}><span style={{backgroundImage:`url(/demos/${id}/photo.webp)`}}/>{demos[id]}</button>)}</div></div>
+      <div className="scenes"><h1>Studio</h1><div className="controls">{(Object.keys(demos) as (keyof typeof demos)[]).map(id=><button key={id} aria-pressed={source===id} onClick={()=>choose(id)}><span style={{backgroundImage:`url(/demos/${id}/photo.webp)`}}/>{demos[id]}</button>)}</div>
+        <div className="controls courses" role="group" aria-label="Course">{courses.map(([id,label])=><button key={id} aria-pressed={id===course} onClick={()=>{if(id!==course){setCourse(id);choose(source);}}}>{label}</button>)}</div></div>
       {error&&<p role="alert">{error}</p>}
-      <Workspace key={revision} source={source} remix={remix} reset={()=>reset(n=>n+1)}/>
+      <Workspace key={revision} course={course} source={source} remix={remix} reset={()=>reset(n=>n+1)}/>
     </main>
     {auth&&<AuthModal close={()=>setAuth(false)} authenticated={()=>{setSignedIn(true);setAuth(false);}}/>}
     {file&&<UploadPrepModal file={file} load={choose} close={()=>setFile(undefined)}/>}
@@ -79,31 +83,34 @@ async function shareRecipe(recipe:MeltRecipe,notify:(message:string)=>void){
   try{await navigator.clipboard.writeText(url);notify(`Copied ${size} B recipe link`);}
   catch{window.prompt(`Copy ${size} B recipe link`,url);}
 }
-function Workspace({source,reset,remix}:{source:Source;reset:()=>void;remix?:MeltRecipe}){
+function Workspace({course,source,reset,remix}:{course:CourseId;source:Source;reset:()=>void;remix?:MeltRecipe}){
   const host=useRef<HTMLDivElement>(null),hud=useRef<HTMLSpanElement>(null),session=useRef<ReturnType<typeof openSession>|null>(null);
   const [ready,setReady]=useState(false),[playing,setPlaying]=useState(false),[started,setStarted]=useState(false),[wave,setWave]=useState(false);
   const [material,setMaterial]=useState<MaterialId>('honey'),[tool,setTool]=useState<Tool>('Heat Torch'),[ledges,setLedges]=useState<Ledge[]>([]);
   const [message,notify]=useState(''),[recording,record]=useState(false),[stats,toggle]=useState(true);
   const drag=useRef<{point:Point;line:number;vertex:number}|null>(null),cursor=useRef<HTMLDivElement>(null);
-  const ratio=typeof source==='string'?4/3:source.meta.width/source.meta.height;
+  const vertical=course!=='shelf',ratio=vertical?9/16:typeof source==='string'?4/3:source.meta.width/source.meta.height;
+  const [muted,mute]=useState(false);
   const [gravity,setGravity]=useState<Point>(remix?.gravity??[0,980]),[tilted,setTilted]=useState(false);
   const pour=useRef(0);
   useEffect(()=>{
     const abort=new AbortController();
     async function start(){
-      const scene=typeof source==='string'?await demo(source,abort.signal):source;
+      const photo=typeof source==='string'?await demo(source,abort.signal):source;
       if(abort.signal.aborted)return;
+      const scene:Scene=vertical&&!remix?{...photo,meta:{...photo.meta,defaultMaterial:'jelly',ledges:[]}}:photo;
       setMaterial(scene.meta.defaultMaterial);setLedges(scene.meta.ledges);
       const worker=new Worker(new URL('../workers/physics.worker.ts',import.meta.url),{type:'module'});
-      try{session.current=openSession(worker,scene,host.current!,hud.current!,notify,()=>setReady(true),{recipe:remix,onRecipe:r=>shareRecipe(r,notify)});}
+      try{session.current=openSession(worker,scene,host.current!,hud.current!,notify,()=>setReady(true),{course,recipe:remix,onRecipe:r=>shareRecipe(r,notify)});}
       catch(error){worker.terminate();throw error;}
     }
     start().catch(e=>{if(!abort.signal.aborted)notify(String(e));});
     return ()=>{cancelAnimationFrame(pour.current);abort.abort();session.current?.dispose();session.current=null;};
-  },[source,remix]);
+  },[source,remix,course,vertical]);
   const send=(m:WorkerInput)=>session.current?.send(m);
   function play(value:boolean){session.current?.play(value);setPlaying(value);setStarted(true);}
   function melt(){
+    session.current?.unlockAudio();
     send({type:'setMeltWave',wave:{active:!wave,duration:240}});setWave(!wave);play(true);
   }
   function steer(value:Point){
@@ -146,7 +153,7 @@ function Workspace({source,reset,remix}:{source:Source;reset:()=>void;remix?:Mel
   }
   return <div className="workspace">
     <div className="workbench">
-      <div className="stage" style={{aspectRatio:ratio,maxWidth:`${ratio*70}vh`,backgroundImage:typeof source==='string'?`url(/demos/${source}/photo.webp)`:'none'}}>
+      <div className="stage" style={{aspectRatio:ratio,maxWidth:vertical?'420px':`${ratio*70}vh`,backgroundImage:!vertical&&typeof source==='string'?`url(/demos/${source}/photo.webp)`:'none'}}>
         <div ref={host} className="surface"/>
         <div className={`overlay ${tool==='Ledges'?'shelf':tool==='Stir'?'stir':'heat'}`} onPointerDown={e=>pointer(e,true)} onPointerMove={e=>pointer(e)} onLostPointerCapture={()=>{if(tool==='Ledges'&&drag.current)update(ledges.filter(l=>l.points.some(([x,y])=>x!==l.points[0][0]||y!==l.points[0][1])));drag.current=null;}}>
           <div className="cursor" ref={cursor} style={{width:`${16.6*Math.max(1,1/ratio)}%`}}/>
@@ -159,9 +166,10 @@ function Workspace({source,reset,remix}:{source:Source;reset:()=>void;remix?:Mel
         <button disabled={!started} onClick={()=>play(!playing)}>{playing?<Pause/>:<Play/>}{playing?'Pause':'Resume'}</button>
         <button aria-pressed={tilted} onClick={tiltPour}><Droplet/>Tilt Pour</button>
         <button onClick={reset}><RotateCcw/>Reset</button>
+        <button aria-pressed={!muted} onClick={()=>{session.current?.unlockAudio();session.current?.setMuted(!muted);mute(!muted);}}>{muted?<VolumeX/>:<Volume2/>}ASMR Sound</button>
         <button onClick={()=>send({type:'requestRecipe'})}><Copy/>Share Recipe</button>
         <button onClick={()=>session.current?.png()}><Download/>Export PNG</button>
-        <button aria-pressed={recording} onClick={()=>record(session.current?.record()??false)}><Video/>{recording?'Stop recording':'Record WebM'}</button>
+        <button aria-pressed={recording} onClick={()=>record(session.current?.record()??false)}><Video/>{recording?'Stop recording':vertical?'Record Shorts':'Record WebM'}</button>
       </fieldset>
       <div className="hud"><button aria-label="Toggle telemetry" aria-pressed={stats} onClick={()=>toggle(!stats)}><Activity/></button><span hidden={!stats} ref={hud}/>
         <button disabled={!ready} onClick={()=>send({type:'requestStateHash'})}><Copy/>Copy State Hash</button></div>

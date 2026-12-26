@@ -3,6 +3,7 @@ import {AnalyzeRequestSchema,ScenePhysicsSchema,analyzeSceneHeuristic} from '../
 
 const size={width:512,height:384};
 it.each([
+  [.96,.21,.49,.47,'jelly'],
   [.94,.68,.23,.7,'honey'],[.72,.75,.79,.74,'mercury'],[.6,.78,.98,.81,'water'],[.19,.86,.3,.64,'oil_paint'],[.96,.19,.12,.4,'molten_glass']
 ] as const)('calibrates RGB %s %s %s', (meanR,meanG,meanB,meanLuminance,material)=>{
   const result=analyzeSceneHeuristic({...size,stats:{meanR,meanG,meanB,meanLuminance,bottomEdgeY:.69}});

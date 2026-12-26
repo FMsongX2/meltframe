@@ -2,6 +2,9 @@ import {clampInt,fromFloat,PCG32,SCALE,sha256HexSync} from './fixed';
 import {materialIds,materials} from './materials';
 import {quantizeLedges} from './recipe';
 import {LedgeField} from './sdf';
+import {computeCoursePlacement,courseIds,getCourseSpec} from './courses';
+import {CourseContacts} from './course-contacts';
+import type {CourseId,AudioTelemetry} from './types';
 import type {EngineOptions,MaterialId,MeltRecipe,Point,RecipeEvent,RGB,Wave} from './types';
 
 const Q=4096, MAX=65535, STRIDE=36;
@@ -36,15 +39,27 @@ export class PbfEngine {
   private maskSum=new Uint32Array(MASK_W*MASK_H);private maskCount=new Uint32Array(MASK_W*MASK_H);
   private field:LedgeField;private wave:Wave;private start=0;private gravity:Point;private nextEvent=0;
   tick=0;rho0=Q;material:MaterialId;activeFluidCount=0;meltedRatio=0;
-  constructor({rgba,meta,particleCount=8500,material=meta.defaultMaterial,seed=42,recipe}:EngineOptions){
-    const {width,height}=meta,scale=1024/Math.max(width,height);
+  readonly course:CourseId;
+  private readonly contacts?:CourseContacts;
+  private readonly fixedLedges;
+  wheelAngle=0;wheelOmega=0;
+  readonly audio:AudioTelemetry={pegHits:0,wheelHits:0,ledgeHits:0,impactEnergy:0,meanSpeed:0,totalImpacts:0,wheelAngle:0};
+  get totalImpacts(){return this.audio.totalImpacts;}
+  constructor({rgba,meta,particleCount=8500,material=meta.defaultMaterial,seed=42,recipe,course='shelf'}:EngineOptions){
+    const {width,height}=meta;
+    this.course=course=recipe?.course??course;
+    const spec=getCourseSpec(course,width,height,meta.ledges),vertical=course!=='shelf';
+    const worldScale=1024/Math.max(spec.width,spec.height);
+    const box=computeCoursePlacement(width,height,course);
+    const scale=vertical?box.dw*spec.width*worldScale/width:worldScale;
     if(width<1||height<1||rgba.length!==width*height*4)throw new Error('Invalid foreground');
-    this.worldW=width*scale;this.worldH=height*scale;
+    this.worldW=spec.width*worldScale;this.worldH=spec.height*worldScale;
+    this.fixedLedges=vertical?[...spec.grates,...spec.ledges]:[];
     const n=this.count=recipe?.particleCount??particleCount;
     if(!Number.isInteger(n)||n<1||n>65535)throw new Error('Invalid particle count');
-    this.recipe=recipe?{...recipe,events:recipe.events.slice()}:{version:1,engine:'pbf-q16-v1',seed,particleCount:n,ticks:0,material,gravity:[0,980],wave:{active:false,duration:240},lightDirection:meta.lightDirection.map(x=>Math.round(x*127)/127) as RGB,ledges:quantizeLedges(meta.ledges),scene:meta.id,events:[]};
+    this.recipe=recipe?{...recipe,course,events:recipe.events.slice()}:{version:vertical?2:1,course,engine:'pbf-q16-v1',seed,particleCount:n,ticks:0,material,gravity:[0,980],wave:{active:false,duration:240},lightDirection:meta.lightDirection.map(x=>Math.round(x*127)/127) as RGB,ledges:vertical?[]:quantizeLedges(meta.ledges),scene:meta.id,events:[]};
     this.material=this.recipe.material;this.wave=this.recipe.wave;this.gravity=this.recipe.gravity;
-    this.field=new LedgeField(this.worldW,this.worldH,this.recipe.ledges);
+    this.field=new LedgeField(this.worldW,this.worldH,vertical?this.fixedLedges:this.recipe.ledges);
     const ints=()=>new Int32Array(n),shorts=()=>new Uint16Array(n);
     this.x=ints();this.y=ints();this.px=ints();this.py=ints();this.vx=ints();this.vy=ints();this.restX=ints();this.restY=ints();
     this.temperature=shorts();this.phase=shorts();this.sourceU=shorts();this.sourceV=shorts();
@@ -69,14 +84,15 @@ export class PbfEngine {
           const p=4*(Math.floor(y)*width+Math.floor(x));
           if(x>=right||y>=bottom||rgba[p+3]<=128)continue;
           seen++;if(!write||seen*n<(id+1)*total)continue;
-          this.x[id]=this.restX[id]=fromFloat(x*scale);this.y[id]=this.restY[id]=fromFloat(y*scale);
+          this.x[id]=this.restX[id]=fromFloat(box.dx*this.worldW+x*scale);
+          this.y[id]=this.restY[id]=fromFloat(box.dy*this.worldH+y*scale);
           this.sourceU[id]=Math.round(x/width*MAX);this.sourceV[id]=Math.round(y/height*MAX);
           this.rgba[id]=rgba[p]|rgba[p+1]<<8|rgba[p+2]<<16|rgba[p+3]<<24;this.particleId[id]=id;
           const u=Math.trunc((x-left)*MAX/(right-left)),v=Math.trunc((y-top)*MAX/(bottom-top));
           const ribbons=2*column(4*u+salt)+column(7*u+(salt>>>8))+column(11*u+(salt>>>16));
           const sides=Math.max(0,Math.abs(u-32768)-22000);
           this.front[id]=clampInt(4500+v*.78+ribbons-sides+(bits&2047)-1024,0,59000);
-          const cell=Math.floor(y/height*MASK_H)*MASK_W+Math.floor(x/width*MASK_W);
+          const cell=Math.floor((box.dy+box.dh*y/height)*MASK_H)*MASK_W+Math.floor((box.dx+box.dw*x/width)*MASK_W);
           this.maskCell[id]=cell;this.maskCount[cell]++;id++;
         }
       }
@@ -85,6 +101,7 @@ export class PbfEngine {
     while((total=lattice(false))<n)spacing*=Math.max(.5,Math.sqrt(total/n)*.99);
     lattice(true);this.initCoverage();
     this.h=fromFloat(Math.max(1.75,spacing*scale*2.02));
+    if(vertical)this.contacts=new CourseContacts(spec,this.worldW,this.worldH,this.h);
     this.columns=Math.floor(fromFloat(this.worldW)/this.h)+3;this.rows=Math.floor(fromFloat(this.worldH)/this.h)+3;
     const cells=this.columns*this.rows;
     this.cellCounts=new Uint32Array(cells);this.cellOffsets=new Uint32Array(cells+1);this.cellCursor=new Uint32Array(cells);this.sortedIds=new Uint32Array(n);
@@ -113,7 +130,7 @@ export class PbfEngine {
     switch(e.type){
       case 'material':this.material=e.material;return;
       case 'gravity':this.gravity=e.gravity;return;
-      case 'ledges':this.field=new LedgeField(this.worldW,this.worldH,e.ledges);return;
+      case 'ledges':this.field=new LedgeField(this.worldW,this.worldH,[...this.fixedLedges,...e.ledges]);return;
       case 'meltWave':this.wave=e.wave;this.start=this.tick;return;
     }
     const x=Math.round(e.x*this.worldW*16/MAX),y=Math.round(e.y*this.worldH*16/MAX),r=e.radius*16;
@@ -190,9 +207,16 @@ export class PbfEngine {
     }
     this.temperature.set(this.heat);this.meltedRatio=melted/(MAX*this.count);this.activeFluidCount=active;
   }
+  impact(kind:'ledgeHits'|'pegHits'|'wheelHits',speed:number){
+    if(speed<SCALE/2)return;
+    this.audio[kind]++;this.audio.totalImpacts++;this.audio.impactEnergy+=(speed/SCALE)**2;
+  }
   private substep(){
     const {x,y,vx,vy,px,py,h,phase,count,field}=this,m=materials[this.material];
-    const ax=Math.round(this.gravity[0]*SCALE/14400),ay=Math.round(this.gravity[1]*SCALE/14400),limit=Math.floor(.4*h);
+    // The portrait rig uses a smaller physical length scale than a photo shelf.
+    const acceleration=this.contacts?4:1;
+    const ax=Math.round(this.gravity[0]*SCALE*acceleration/14400),ay=Math.round(this.gravity[1]*SCALE*acceleration/14400);
+    const limit=this.contacts?8*SCALE:Math.floor(.4*h);
     const drag=Q-Math.round(m.viscosity*m.viscosity*290),tensile=Math.round(m.tensileK*Q),cohesion=Math.round(m.cohesion*Q),viscosity=Math.round(m.viscosity*Q);
     for(let i=0;i<count;i++){
       if(!phase[i]){x[i]=this.restX[i];y[i]=this.restY[i];vx[i]=vy[i]=this.lambda[i]=0;continue;}
@@ -219,10 +243,13 @@ export class PbfEngine {
     }
     const w=fromFloat(this.worldW),height=fromFloat(this.worldH);
     for(let i=0;i<count;i++)if(phase[i]){
-      field.resolveSweptLedges(px[i],py[i],x[i],y[i]);
+      if(field.resolveSweptLedges(px[i],py[i],x[i],y[i],!!this.contacts)){
+        this.impact('ledgeHits',Math.abs(x[i]-px[i]-field.vx)+Math.abs(y[i]-py[i]-field.vy));
+      }
       x[i]=clampInt(field.x,0,w);y[i]=clampInt(field.y,0,height);vx[i]=field.vx;vy[i]=field.vy;
       if(x[i]===0||x[i]===w){vx[i]=-vx[i]/5;vy[i]=vy[i]*.88;}
       if(y[i]===0||y[i]===height){vy[i]=-vy[i]/5;vx[i]=vx[i]*.88;}
+      this.contacts?.resolve(this,i);
     }
     for(let i=0;i<count;i++)if(phase[i]){
       let sx=0,sy=0;
@@ -243,11 +270,19 @@ export class PbfEngine {
   step(){
     const events=this.recipe.events;
     while(events[this.nextEvent]?.tick===this.tick)this.apply(events[this.nextEvent++]);
+    const a=this.audio;
+    a.pegHits=a.wheelHits=a.ledgeHits=a.impactEnergy=0;
+    this.contacts?.prepare(this.wheelAngle);
     this.thermal();this.substep();this.substep();this.recipe.ticks=++this.tick;
+    this.contacts?.advance(this);
+    a.wheelAngle=this.wheelAngle;
+    let speed=0;
+    for(let i=0;i<this.count;i++)if(this.phase[i])speed+=Math.sqrt(this.vx[i]**2+this.vy[i]**2);
+    a.meanSpeed=speed/(SCALE*Math.max(1,this.activeFluidCount));
   }
   computeStateHash(){
-    const bytes=new Uint8Array(12+20*this.count),view=new DataView(bytes.buffer);let p=0;
-    for(const n of [this.tick,this.count,materialIds.indexOf(this.material)]){view.setUint32(p,n,true);p+=4;}
+    const bytes=new Uint8Array(24+20*this.count),view=new DataView(bytes.buffer);let p=0;
+    for(const n of [this.tick,this.count,materialIds.indexOf(this.material),courseIds.indexOf(this.course),this.wheelAngle,this.wheelOmega]){view.setUint32(p,n,true);p+=4;}
     for(const field of [this.x,this.y,this.vx,this.vy])for(const n of field){view.setInt32(p,n,true);p+=4;}
     for(const field of [this.temperature,this.phase])for(const n of field){view.setUint16(p,n,true);p+=2;}
     return sha256HexSync(bytes);

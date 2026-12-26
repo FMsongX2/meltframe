@@ -3,7 +3,8 @@ import Link from 'next/link';
 import {useEffect,useState} from 'react';
 import {CURATED_MELTS,type MeltSummary} from '../lib/backend/curated';
 
-const filters={all:'All',honey:'Honey',mercury:'Mercury',oil_paint:'Oil Paint',water:'Water',molten_glass:'Molten Glass'};
+import {materialLabels} from '../lib/physics/materials';
+const filters={all:'All',...materialLabels};
 export default function GalleryView(){
   const [melts,setMelts]=useState<MeltSummary[]>(CURATED_MELTS),[connected,setConnected]=useState(false);
   const [material,setMaterial]=useState('all'),[search,setSearch]=useState('');
@@ -23,7 +24,7 @@ export default function GalleryView(){
       <input type="search" placeholder="Search melts" aria-label="Search melts" value={search} onChange={e=>setSearch(e.target.value)}/></div>
     <div className="cards">{results.map(m=><article key={m.id} className="rail">
       <div className="preview" style={{backgroundImage:`url(${m.thumbnailUrl})`}}><span className="badge">{m.depth?`Gen ${m.depth} Remix`:'Original'}</span></div>
-      <h2>{m.title}</h2><div className="row"><span className="badge">{filters[m.material]}</span><small>{m.recipeBytes} B recipe</small></div>
+      <h2>{m.title}</h2><div className="row"><span className="badge">{filters[m.material]}</span>{m.course!=='shelf'&&<span className="badge">{m.course==='cascade'?'Cascade':'Plinko'} 9:16</span>}<small>{m.recipeBytes} B recipe</small></div>
       <div className="controls"><Link className="action primary" href={`/m/${m.id}`}>Replay Live</Link>{m.allowRemix&&<Link className="action" href={`/?remix=${m.id}`}>Remix</Link>}</div>
     </article>)}</div>
     {!results.length&&<p role="status">No melts match this selection. Try another material or search term.</p>}

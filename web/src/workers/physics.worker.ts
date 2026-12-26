@@ -7,7 +7,7 @@ function frame(stepMs:number,buffers?:Buffers){
   engine.fillRenderBuffer(particles,mask);
   const now=performance.now();
   if(!size)size=encodeRecipe(engine.recipe).length;
-  port.postMessage({type:'frame',particles,mask,tick:engine.tick,particleCount:engine.count,meltedRatio:engine.meltedRatio,activeFluidCount:engine.activeFluidCount,material:engine.material,recipeBytes:size,stepMs,fps:last&&playing?1000/(now-last):0,radius:engine.h/SCALE/1024},[particles.buffer,mask.buffer]);
+  port.postMessage({type:'frame',course:engine.course,wheelAngle:engine.wheelAngle,wheelOmega:engine.wheelOmega,audio:engine.audio,particles,mask,tick:engine.tick,particleCount:engine.count,meltedRatio:engine.meltedRatio,activeFluidCount:engine.activeFluidCount,material:engine.material,recipeBytes:size,stepMs,fps:last&&playing?1000/(now-last):0,radius:engine.h/SCALE/1024},[particles.buffer,mask.buffer]);
   last=now;
 }
 function queue(event:RecipeEvent){engine.queueEvent(event);size=0;}

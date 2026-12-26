@@ -35,7 +35,7 @@ export class LedgeField {
   }
   private index(x:number,y:number){return clampInt(x*255/this.width+.5,0,255)+256*clampInt(y*255/this.height+.5,0,255);}
   sampleSdf(x:number,y:number){const i=this.index(x,y);return {distance:this.distance[i],nx:this.nx[i],ny:this.ny[i]};}
-  resolveSweptLedges(px:number,py:number,x:number,y:number){
+  resolveSweptLedges(px:number,py:number,x:number,y:number,slide=false){
     const dx=x-px,dy=y-py;
     this.x=x;this.y=y;this.vx=dx;this.vy=dy;
     if(Math.abs(this.distance[this.index(px,py)])>Math.abs(dx)+Math.abs(dy)+this.margin)return false;
@@ -53,6 +53,12 @@ export class LedgeField {
     this.y=Math.round(py+first*dy+side*2*ny/SCALE);
     this.vx=Math.trunc((dx-dot*nx)*(1-ledge.friction)-dot*nx*ledge.restitution);
     this.vy=Math.trunc((dy-dot*ny)*(1-ledge.friction)-dot*ny*ledge.restitution);
+    if(slide){
+      // Carry the unused tangential travel through contact, not through the wall.
+      this.x+=Math.trunc((1-first)*(dx-dot*nx)*(1-ledge.friction));
+      this.y+=Math.trunc((1-first)*(dy-dot*ny)*(1-ledge.friction));
+      if(ledge.oneWay&&!hit.dy)this.vx+=Math.sign(this.x-hit.x-hit.dx/2)*Math.trunc(Math.abs(dy)/3);
+    }
     return true;
   }
 }

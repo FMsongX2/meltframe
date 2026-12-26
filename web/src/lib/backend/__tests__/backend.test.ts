@@ -7,12 +7,17 @@ it.each(CURATED_MELTS)('round trips $id with its binary identity and lineage',m=
   expect(recipeToBase64Url(recipe)).toBe(m.recipeBase64);
   expect(recipeHashHex(recipe)).toBe(m.recipeHash);
   expect(encodeRecipe(recipe).length).toBe(m.recipeBytes);
-  expect(recipe.ticks).toBe(240);
+  expect(recipe.course).toBe(m.course);
+  expect(recipe.version).toBe(m.course==='shelf'?1:2);
+  expect(recipe.ticks).toBe(m.course==='shelf'?240:300);
+  expect(recipe.wave).toEqual({active:true,duration:240});
   expect(isValidLtreePath(m.lineage)).toBe(true);
   if(m.parentId)expect(m.lineage.startsWith(`${getCuratedMelt(m.parentId)!.lineage}.`)).toBe(true);
 });
 it('lists the complete espresso tree from any generation',()=>{
-  expect(CURATED_MELTS).toHaveLength(6);
+  expect(CURATED_MELTS).toHaveLength(8);
+  expect(getCuratedMelt('apple-jelly-cascade')).toMatchObject({course:'cascade',material:'jelly',lineage:'m07applecascade'});
+  expect(getCuratedMelt('toy-jelly-plinko')).toMatchObject({course:'plinko',material:'jelly',lineage:'m08toyplinko'});
   for(const id of ['espresso-honey-root','espresso-mercury-remix'])expect(getCuratedFamily(id).map(m=>m.depth)).toEqual([0,1,2]);
 });
 it('formats safe labels and rejects invalid paths',()=>{

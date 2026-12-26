@@ -1,5 +1,6 @@
 import {sha256HexSync} from './fixed';
 import {materialIds} from './materials';
+import {courseIds} from './courses';
 import type {Ledge,MeltRecipe,Point,RecipeEvent,Wave} from './types';
 
 export function quantizeLedges(ledges:Ledge[]):Ledge[]{
@@ -7,12 +8,14 @@ export function quantizeLedges(ledges:Ledge[]):Ledge[]{
     points:l.points.map(([x,y])=>[Math.round(x*65535)/65535,Math.round(y*65535)/65535])}));
 }
 export function encodeRecipe(r:MeltRecipe){
-  const out:number[]=[77,70,82,49,r.version,1];
+  const course=courseIds.indexOf(r.course??'shelf');
+  const out:number[]=[77,70,82,49,course?2:1,1];
   function put(v:number,n=1,signed=false){
     const limit=2**(8*n);
     if(!Number.isInteger(v)||v< (signed?-limit/2:0)||v>=(signed?limit/2:limit))throw new RangeError('Invalid recipe field');
     for(let i=0;i<n;i++)out.push((v>>>(8*i))&255);
   }
+  if(course)put(course);
   const u16=(v:number)=>put(v,2), i16=(v:number)=>put(v,2,true);
   function wave(w:Wave){put(+w.active);u16(w.duration);}
   function ledges(ls:Ledge[]){
@@ -42,12 +45,15 @@ export function encodeRecipe(r:MeltRecipe){
 export function decodeRecipe(bytes:Uint8Array):MeltRecipe{
   const v=new DataView(bytes.buffer,bytes.byteOffset,bytes.length);let p=0;
   const byte=()=>v.getUint8(p++),u16=()=>v.getUint16((p+=2)-2,true),i16=()=>v.getInt16((p+=2)-2,true),u32=()=>v.getUint32((p+=4)-4,true);
-  if(u32()!==0x3152464d||byte()!==1||byte()!==1)throw new Error('Unsupported recipe');
+  const magic=u32(),version=byte();
+  if(magic!==0x3152464d||(version!==1&&version!==2)||byte()!==1)throw new Error('Unsupported recipe');
+  const course=courseIds[version===2?byte():0];
+  if(!course)throw new Error('Invalid course');
   function material(){const m=materialIds[byte()];if(!m)throw new Error('Invalid material');return m;}
   function wave(){return {active:!!byte(),duration:u16()};}
   function ledges(){return Array.from({length:byte()},()=>({points:Array.from({length:byte()},():Point=>[u16()/65535,u16()/65535]),friction:byte()/255,restitution:byte()/255,oneWay:!!byte()}));}
   const light=()=>v.getInt8(p++)/127;
-  const r:MeltRecipe={version:1,engine:'pbf-q16-v1',seed:u32(),particleCount:u16(),ticks:u32(),material:material(),gravity:[i16(),i16()],wave:wave(),lightDirection:[light(),light(),light()],ledges:ledges(),scene:'',events:[]};
+  const r:MeltRecipe={version,course,engine:'pbf-q16-v1',seed:u32(),particleCount:u16(),ticks:u32(),material:material(),gravity:[i16(),i16()],wave:wave(),lightDirection:[light(),light(),light()],ledges:ledges(),scene:'',events:[]};
   const len=byte();r.scene=new TextDecoder('utf8',{fatal:true}).decode(bytes.subarray(p,p+len));p+=len;
   let tick=0;
   for(let n=u32();n>0;n--){

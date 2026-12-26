@@ -71,6 +71,51 @@ describe('PBF invariants', () => {
     expect(engine.activeFluidCount).toBe(engine.count);
   });
 
+  it.each(['cascade','plinko'] as const)('drives %s with jelly and replays every impact', course => {
+    const original = new PbfEngine({...options,course,material:'jelly'});
+    original.queueEvent({tick:0,type:'meltWave',wave:{active:true,duration:240}});
+    original.recipe.ticks=260;
+    const bytes=encodeRecipe(original.recipe);
+    const replay=new PbfEngine({meta,rgba,recipe:decodeRecipe(bytes)});
+    expect([original.worldW,original.worldH]).toEqual([576,1024]);
+    let pegs=0,wheel=0,deepest=0;
+    for(let tick=0;tick<260;tick++){
+      original.step();replay.step();
+      pegs+=original.audio.pegHits;wheel+=original.audio.wheelHits;
+      deepest=Math.max(deepest,...original.y);
+      expect(original.audio).toEqual(replay.audio);
+    }
+    const hash=original.computeStateHash();
+    console.log({course,pegs,wheel,deepest:deepest/SCALE,angle:original.wheelAngle,omega:original.wheelOmega,
+      totalImpacts:original.totalImpacts,recipe:recipeHashHex(original.recipe),hash,replay:replay.computeStateHash()});
+    expect(deepest).toBeLessThanOrEqual(fromFloat(.952*original.worldH));
+    expect(deepest).toBeGreaterThan(fromFloat(.835*original.worldH));
+    expect(original.totalImpacts).toBeGreaterThan(0);
+    expect(pegs).toBeGreaterThan(0);
+    if(course==='cascade'){
+      expect(wheel).toBeGreaterThan(0);
+      expect(original.wheelAngle).not.toBe(0);
+    }else expect(original.wheelAngle).toBe(0);
+    expect(hash).toMatch(/^[a-f0-9]{64}$/);
+    expect(replay.computeStateHash()).toBe(hash);
+  });
+
+  it.each(['shelf','cascade','plinko'] as const)('encodes compact %s recipes with 80 pointer events',course=>{
+    const {recipe}=recorded();
+    const bytes=encodeRecipe({...recipe,course});
+    const decoded=decodeRecipe(bytes);
+    expect(decoded.version).toBe(course==='shelf'?1:2);
+    expect(decoded.course).toBe(course);
+    expect(decoded.events).toEqual(recipe.events);
+    expect(bytes.length).toBeLessThan(2048);
+    expect(encodeRecipe(decoded)).toEqual(bytes);
+    console.log(course,bytes.length,recipeHashHex(decoded));
+    if(course!=='shelf'){
+      bytes[6]=3;
+      expect(()=>decodeRecipe(bytes)).toThrow(/invalid course/i);
+    }
+  });
+
   it('stays finite and inside the world during gravity flips and rapid impulses', () => {
     const engine = melting('water');
     let touchedWall = false;

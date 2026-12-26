@@ -1,4 +1,5 @@
-import {materials,type SimulationSnapshot} from '../physics';
+import {materials,type CourseId,type SimulationSnapshot} from '../physics';
+import {drawCascadeOverlay} from './cascade-art';
 import type {Scene} from '../prep';
 import {MASK_W,MASK_H} from '../physics/pbf';
 
@@ -74,6 +75,8 @@ void main(){
  liquid=mix(liquid,studio,mix(F,1.,metal));
  float spec=pow(max(dot(N,normalize(L+V)),0.),mix(145.,9.,surface.y));
  liquid+=finish.z*spec+vec3(.96,.91,.78)*F*.25;
+ liquid+=pigment*response.y*.55*(1.-smoothstep(.18,1.15,h))*smoothstep(.05,.35,h);
+ liquid+=response.y*vec3(.94,.98,1.)*pow(max(0.,dot(R,normalize(vec3(.56,-.62,.55)))),96.);
  liquid+=finish.y*vec3(1.85,.46,.04)*smoothstep(.45,.95,field.a)
    *(.30+.70*clamp(1.-h*.42,0.,1.))*min(1.,h*1.4);
  float coverage=smoothstep(.032,.22,h);
@@ -147,7 +150,7 @@ function pipeline(gl:WebGL2RenderingContext,scene:Scene):Draw{
       previous=frame.material;const m=materials[frame.material];
       gl.uniform3fv(loc(E,'absorption'),m.absorptionColor);gl.uniform3fv(loc(E,'tint'),m.tintColor);
       gl.uniform4f(loc(E,'surface'),m.ior,m.roughness,m.opacity,m.refractionStrength);
-      gl.uniform4f(loc(E,'finish'),m.metallic,m.emissive,m.specularStrength,m.tintStrength);gl.uniform2f(loc(E,'response'),m.pigmentRetention,0);
+      gl.uniform4f(loc(E,'finish'),m.metallic,m.emissive,m.specularStrength,m.tintStrength);gl.uniform2f(loc(E,'response'),m.pigmentRetention,m.subsurface);
     }
     quad();
   };
@@ -170,7 +173,7 @@ function fallback(canvas:HTMLCanvasElement,scene:Scene):Draw{
     ctx.globalAlpha=1;
   };
 }
-export function createFluidRenderer(host:HTMLElement,scene:Scene,onRestore:()=>void){
+export function createFluidRenderer(host:HTMLElement,scene:Scene,onRestore:()=>void,course:CourseId='shelf'){
   const make=()=>{const c=document.createElement('canvas');c.width=scene.meta.width;c.height=scene.meta.height;return c;};
   let canvas=make(),draw:Draw,lost=false;
   const gl=canvas.getContext('webgl2',{preserveDrawingBuffer:true,alpha:false,antialias:false});
@@ -178,11 +181,33 @@ export function createFluidRenderer(host:HTMLElement,scene:Scene,onRestore:()=>v
     if(gl){try{draw=pipeline(gl,scene);return;}catch(error){console.warn('Using Canvas2D:',error);canvas=make();}}
     draw=fallback(canvas,scene);
   }
-  initialize();host.replaceChildren(canvas);
+  const overlay=course==='shelf'?null:make().getContext('2d')!;
+  if(overlay)overlay.canvas.style.cssText='position:absolute;inset:0;pointer-events:none';
+  function mount(){
+    initialize();host.replaceChildren(canvas);
+    if(overlay)host.append(overlay.canvas);
+  }
+  let output:CanvasRenderingContext2D|undefined,capturing=false;
+  function composite(){
+    if(!overlay)return canvas;
+    output??=make().getContext('2d')!;
+    output.drawImage(canvas,0,0);output.drawImage(overlay.canvas,0,0);
+    return output.canvas;
+  }
+  mount();
   const original=canvas;
   const lose=(e:Event)=>{e.preventDefault();lost=true;};
-  const restore=()=>{initialize();host.replaceChildren(canvas);lost=false;onRestore();};
+  const restore=()=>{mount();lost=false;onRestore();};
   original.addEventListener('webglcontextlost',lose);original.addEventListener('webglcontextrestored',restore);
-  return {get canvas(){return canvas;},render:(f:SimulationSnapshot)=>{if(!lost)draw(f);},exportPng:()=>new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,'image/png')),
-    dispose(){original.removeEventListener('webglcontextlost',lose);original.removeEventListener('webglcontextrestored',restore);gl?.getExtension('WEBGL_lose_context')?.loseContext();canvas.remove();}};
+  return {
+    render(f:SimulationSnapshot){
+      if(lost)return;
+      draw(f);
+      if(overlay)drawCascadeOverlay(overlay,course,f.wheelAngle,canvas.width,canvas.height,f.audio.totalImpacts,f.meltedRatio);
+      if(capturing)composite();
+    },
+    getCaptureCanvas(){capturing=true;return composite();},
+    stopCapture(){capturing=false;},
+    exportPng:()=>new Promise<Blob|null>(resolve=>composite().toBlob(resolve,'image/png')),
+    dispose(){original.removeEventListener('webglcontextlost',lose);original.removeEventListener('webglcontextrestored',restore);gl?.getExtension('WEBGL_lose_context')?.loseContext();canvas.remove();overlay?.canvas.remove();}};
 }

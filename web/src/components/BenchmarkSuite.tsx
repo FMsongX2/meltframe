@@ -2,6 +2,7 @@
 import Link from 'next/link';
 import {useEffect,useRef,useState} from 'react';
 import {Download,Droplet,Play} from 'lucide-react';
+import {materialLabels} from '../lib/physics/materials';
 import {particleTiers,type BenchmarkProgress,type BenchmarkReport} from '../lib/physics/benchmark';
 
 function Badge({pass}:{pass:boolean}){
@@ -62,7 +63,7 @@ export default function BenchmarkSuite(){
       <section><h3>Section A</h3><h2>Conservation &amp; Safety Matrix</h2>
         <p>400 particles per material · 240 ticks · Exact pigment per particle</p>
         {conservation&&<table><thead><tr><th>Material</th><th>Mass</th><th>Pigment</th><th>Invalid</th><th>Escapes</th><th>Result</th></tr></thead>
-          <tbody>{conservation.map(row=><tr key={row.material}><th>{row.material.replace('_',' ')}</th>
+          <tbody>{conservation.map(row=><tr key={row.material}><th>{materialLabels[row.material]}</th>
             <td>{row.particleConservationPct}%</td><td>{row.pigmentConservationPct}%</td><td>{row.nanOrOutOfBounds}</td><td>{row.wallEscapes}</td>
             <td><Badge pass={row.particleConservationPct===100&&row.pigmentConservationPct===100&&!row.nanOrOutOfBounds&&!row.wallEscapes}/></td>
           </tr>)}</tbody></table>}

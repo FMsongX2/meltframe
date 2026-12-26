@@ -14,8 +14,9 @@ Upload or snap any photo, isolate the foreground object, reconstruct the backgro
 The flagship melting interaction requires **zero login, zero inference latency, and zero video storage**. Even if Amazon Bedrock is disconnected completely:
 
 1. A pure-TypeScript **Q16.16 fixed-point 2D Position-Based Fluids (PBF)** solver runs off the main thread in a Web Worker over flat typed arrays (`Int32Array`, `Uint16Array`, `Uint32Array`) with a 2-rebuild-per-tick counting-sort spatial grid.
-2. A **5-pass WebGL2 screen-space optical fluid renderer** (with Canvas2D fallback) converts particles into continuous glossy liquid via thickness splatting, separable blur, normal gradients, Blinn-Phong specular, Schlick Fresnel, **clean-plate background refraction** (sampling strictly from the reconstructed plate to prevent ghosting), and edge-concentrated incandescence for molten glass.
-3. Every melt compiles into a **canonical binary recipe** (`MFR1` format) typically under **1 KB** (measured: **939 bytes** for 80 interaction events plus a melt wave—**26,624x smaller** than a 25 MB video) with bit-identical SHA-256 replay hashes verified across Node.js and Chromium.
+2. A **5-pass WebGL2 screen-space optical fluid renderer** (with Canvas2D fallback) converts particles into continuous glossy liquid via thickness splatting, separable blur, normal gradients, Blinn-Phong specular, Schlick Fresnel, **clean-plate background refraction** (sampling strictly from the reconstructed plate to prevent ghosting), subsurface glow for `Jelly`, and edge-concentrated incandescence for `Molten Glass`.
+3. Every melt compiles into a **canonical binary recipe** (`MFR1` v1/v2 format) typically under **1 KB** (measured: **939–945 bytes** for 80 interaction events plus a melt wave—**26,624x smaller** than a 25 MB video) with bit-identical SHA-256 replay hashes verified across Node.js and Chromium.
+4. Optional **9:16 vertical satisfying courses** (`Golden Cascade` with a real fluid-momentum-driven 6-blade golden waterwheel, opposing gold-trimmed marble chutes, brass Plinko pegs, and crystal glass catch bowl; plus `Plinko Drop`) pair with a **procedural Web Audio ASMR foley engine** (zero external audio files) baked directly into exported WebM Shorts recordings.
 
 Amazon Bedrock (`Nova 2 Lite`), Amazon S3, and AWS Amplify Gen 3 managed Aurora PostgreSQL 17 power scene physics estimation, immutable asset storage, authenticated publishing, `ltree` remix lineage trees, and `pgvector` similarity discovery.
 
@@ -53,9 +54,12 @@ All figures below were measured directly on this repository (macOS arm64, Vitest
 | Live desktop studio (`8,500` particles, Apple Mercury) | **56 FPS / 11.0 ms physics** (up from 36 FPS / 28.0 ms) |
 | Live Chrome physics-only scaling (`8,500` particles) | **8.25 ms / tick** (well under 16.6 ms 60 FPS budget) |
 | Live Chrome physics-only scaling (`12,000` particles) | **12.09 ms / tick** (82.69 est. FPS) |
-| Mass & pigment conservation (all 5 materials, 240 ticks) | **100% / 100%** (0 NaN, 0 wall escapes) |
+| Mass & pigment conservation (all 6 materials incl. Jelly, 240 ticks) | **100% / 100%** (0 NaN, 0 wall escapes) |
+| Golden Cascade (`8,500` particles, 300 ticks) | **987 wheel hits**, **7,056 in bowl**, **0 bowl escapes**, **53 FPS live** |
+| Plinko Drop (`8,500` particles, 300 ticks) | **8,496 in bowl**, **0 bowl escapes**, **36 FPS live** |
 | One-way ledge stress test | **16,498 contacts**, **0 tunneling crossings** |
-| Canonical binary recipe (80 interactions + melt wave) | **939 bytes** (**26,624.07x** smaller than 25 MB video) |
+| Canonical binary recipe (80 interactions + melt wave) | **939 B** (v1 shelf) / **945 B** (v2 cascade/plinko) (**26,624x** smaller than 25 MB video) |
+| Procedural Web Audio ASMR in recorded WebM | Decodable Opus audio track verified (**peak 0.2395**; omitted when muted) |
 | Cross-engine deterministic replay (Node Vitest vs Chrome V8) | **Bit-identical SHA-256** at ticks 60, 120, and 240 |
 
 Reproduce these live in the browser at `/benchmark` or via `npm test`.

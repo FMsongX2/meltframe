@@ -1,5 +1,6 @@
 'use client';
 import Link from 'next/link';
+import {Volume2,VolumeX} from 'lucide-react';
 import {useEffect,useRef,useState} from 'react';
 import {demoDetail,demos,isDemo,parseRecipe,sharedRecipe,type FamilyMember,type MeltDetail} from '../lib/backend/curated';
 import {recipeHashHex} from '../lib/physics/recipe';
@@ -41,7 +42,9 @@ function Player({melt}:{melt:MeltDetail}){
   const host=useRef<HTMLDivElement>(null),session=useRef<ReturnType<typeof openSession>|null>(null);
   const [playing,setPlaying]=useState(false),[tick,setTick]=useState(0),[hash,setHash]=useState(''),[digest,setDigest]=useState(''),[error,setError]=useState('');
   const [ready,setReady]=useState(false);
-  const total=melt.expectedTicks,ratio=isDemo(melt.scene)?4/3:melt.dimensions![0]/melt.dimensions![1];
+  const [sound,setSound]=useState(false);
+  const vertical=melt.course!=='shelf';
+  const total=melt.expectedTicks,ratio=vertical?9/16:isDemo(melt.scene)?4/3:melt.dimensions![0]/melt.dimensions![1];
   useEffect(()=>{
     const abort=new AbortController();
     async function start(){
@@ -68,9 +71,10 @@ function Player({melt}:{melt:MeltDetail}){
     setTick(0);setHash('');session.current?.restart();setPlaying(true);
   }
   return <section className="workbench">
-    <div className="stage" style={{aspectRatio:ratio,maxWidth:`${ratio*62}vh`,backgroundImage:`url(${melt.thumbnailUrl})`}}><div className="surface" ref={host}/></div>
+    <div className="stage" style={{aspectRatio:ratio,maxWidth:vertical?'420px':`${ratio*62}vh`,backgroundImage:`url(${melt.thumbnailUrl})`}}><div className="surface" ref={host}/></div>
     {error&&<p role="alert">{error}</p>}
     <div className="controls transport"><button disabled={!ready||!!error||tick===total} onClick={()=>{session.current?.play(!playing);setPlaying(!playing);}}>{playing?'Pause':'Play'}</button>
+      <button disabled={!ready} aria-pressed={sound} onClick={()=>{session.current?.unlockAudio();session.current?.setMuted(sound);setSound(!sound);}}>{sound?<Volume2/>:<VolumeX/>}ASMR Sound</button>
       <button disabled={!ready||!!error} onClick={restart}>Restart Replay</button><span>Tick {tick} / {total}</span></div>
     <div className="rail verification"><h3>Recipe Bytes vs 25 MB Video</h3><h2>{melt.recipeBytes} B recipe</h2>
       <h3>Recipe SHA-256</h3><code>{digest}</code>
