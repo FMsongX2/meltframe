@@ -1,0 +1,27 @@
+import {expect,it} from 'vitest';
+import {CURATED_MELTS,formatLtreeLabel,getCuratedFamily,getCuratedMelt,isValidLtreePath,parseRecipe,sharedRecipe} from '../curated';
+import {encodeRecipe,recipeFromBase64Url,recipeHashHex,recipeToBase64Url} from '../../physics/recipe';
+
+it.each(CURATED_MELTS)('round trips $id with its binary identity and lineage',m=>{
+  const recipe=recipeFromBase64Url(m.recipeBase64);
+  expect(recipeToBase64Url(recipe)).toBe(m.recipeBase64);
+  expect(recipeHashHex(recipe)).toBe(m.recipeHash);
+  expect(encodeRecipe(recipe).length).toBe(m.recipeBytes);
+  expect(recipe.ticks).toBe(240);
+  expect(isValidLtreePath(m.lineage)).toBe(true);
+  if(m.parentId)expect(m.lineage.startsWith(`${getCuratedMelt(m.parentId)!.lineage}.`)).toBe(true);
+});
+it('lists the complete espresso tree from any generation',()=>{
+  expect(CURATED_MELTS).toHaveLength(6);
+  for(const id of ['espresso-honey-root','espresso-mercury-remix'])expect(getCuratedFamily(id).map(m=>m.depth)).toEqual([0,1,2]);
+});
+it('formats safe labels and rejects invalid paths',()=>{
+  expect(formatLtreeLabel('06FD1153-AFA8-4912-B1C6-52C72FA58C74')).toMatch(/^[A-Za-z0-9_]+$/);
+  for(const path of ['a..b','a.b-c','.a',''])expect(isValidLtreePath(path)).toBe(false);
+});
+it('rejects mismatched scenes, corrupt data and oversized recipes',()=>{
+  const {recipeBase64}=CURATED_MELTS[0];
+  expect(sharedRecipe('espresso',recipeBase64).scene).toBe('espresso');
+  for(const scene of ['apple','../toy',null])expect(()=>sharedRecipe(scene,recipeBase64)).toThrow();
+  for(const value of ['!',recipeBase64.slice(1),'A'.repeat(87383)])expect(()=>parseRecipe(value)).toThrow();
+});

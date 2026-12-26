@@ -1,0 +1,136 @@
+# MELTFRAME
+
+**Every photo has a melting point.**
+
+Upload or snap any photo, isolate the foreground object, reconstruct the background behind it, and watch the object melt into real-time optical liquid—dripping across scene ledges with its original photographic textures and colors intact. Built on **AWS Amplify Gen 3** for the **Amplify Your Ideas Competition** (`#personal-expression`).
+
+- **Live URL:** Pending cloud deployment (AWS account credentials required)
+- **Demo Video:** Pending recording
+- **Category:** `#personal-expression`
+- **License:** [MIT](./LICENSE)
+
+## Why It Is Not an AI Wrapper
+
+The flagship melting interaction requires **zero login, zero inference latency, and zero video storage**. Even if Amazon Bedrock is disconnected completely:
+
+1. A pure-TypeScript **Q16.16 fixed-point 2D Position-Based Fluids (PBF)** solver runs off the main thread in a Web Worker over flat typed arrays (`Int32Array`, `Uint16Array`, `Uint32Array`) with a 2-rebuild-per-tick counting-sort spatial grid.
+2. A **5-pass WebGL2 screen-space optical fluid renderer** (with Canvas2D fallback) converts particles into continuous glossy liquid via thickness splatting, separable blur, normal gradients, Blinn-Phong specular, Schlick Fresnel, **clean-plate background refraction** (sampling strictly from the reconstructed plate to prevent ghosting), and edge-concentrated incandescence for molten glass.
+3. Every melt compiles into a **canonical binary recipe** (`MFR1` format) typically under **1 KB** (measured: **939 bytes** for 80 interaction events plus a melt wave—**26,624x smaller** than a 25 MB video) with bit-identical SHA-256 replay hashes verified across Node.js and Chromium.
+
+Amazon Bedrock (`Nova 2 Lite`), Amazon S3, and AWS Amplify Gen 3 managed Aurora PostgreSQL 17 power scene physics estimation, immutable asset storage, authenticated publishing, `ltree` remix lineage trees, and `pgvector` similarity discovery.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  U[Browser: Next.js 16 + WebGL2 + PBF Worker] -->|Zero-login static demos| H[AWS Amplify Gen 3 Hosting]
+  U -->|Data API + Better Auth JWT + RLS| P[(Managed Aurora PostgreSQL 17\nltree + pgvector + pgcrypto)]
+  U -->|Presigned PUT/GET| S[(Amazon S3)]
+  H -->|/api/analyze| B[Amazon Bedrock\nNova 2 Lite Vision]
+  H -->|/api/melts & /api/assets| P
+  H -->|presign & HeadObject verify| S
+  E[EventBridge Scheduler\nSAM ScheduleV2] --> L[Housekeeping Lambda\nNode.js 24]
+  L -->|Daily health probe| P
+```
+
+| Service | Managed Via | Role in MELTFRAME |
+|---|---|---|
+| **AWS Amplify Gen 3 Hosting** | `aws-amplify` skill | Next.js 16 SSR/static app delivery, env vars, managed HTTPS & WAF |
+| **Managed Aurora PostgreSQL 17** | `aws-amplify` skill | `assets`, `melts`, `melt_reactions`, `quota_counters`, RLS, `ltree` remix lineage, `pgvector` HNSW similarity, `pgcrypto` canonical recipe SHA-256 |
+| **Better Auth** | `aws-amplify` skill | Optional email/password sign-in for cloud publishing, remix attribution, and reactions |
+| **Amazon Bedrock (Nova 2 Lite)** | Amplify integration (`BEDROCK_MODEL_ID`) | Optional multimodal scene physics hints (material, light vector, collision ledges) with strict Zod validation and deterministic local fallback |
+| **Amazon S3** | Amplify integration (`BUCKET_NAME`) | Private staging bucket with 5-minute presigned uploads, magic-byte/size verification, and immutable prepared assets |
+| **EventBridge Scheduler + Lambda** | Separate AWS SAM (`housekeeping/`) | Daily backend health probe and maintenance scaffold (Amplify Gen 3 has no built-in cron) |
+
+## Measured Benchmarks
+
+All figures below were measured directly on this repository (macOS arm64, Vitest Node & live Chromium `/benchmark` suite):
+
+| Metric | Measured Result |
+|---|---|
+| Physics optimization (`7 -> 2` spatial-grid rebuilds/tick, 2k particles) | `4.65 ms -> 2.29 ms` median tick (**2.03x speedup**) |
+| Live desktop studio (`8,500` particles, Espresso Honey) | **67 FPS / 10.0 ms physics** (up from 56 FPS / 18.0 ms) |
+| Live desktop studio (`8,500` particles, Apple Mercury) | **56 FPS / 11.0 ms physics** (up from 36 FPS / 28.0 ms) |
+| Live Chrome physics-only scaling (`8,500` particles) | **8.25 ms / tick** (well under 16.6 ms 60 FPS budget) |
+| Live Chrome physics-only scaling (`12,000` particles) | **12.09 ms / tick** (82.69 est. FPS) |
+| Mass & pigment conservation (all 5 materials, 240 ticks) | **100% / 100%** (0 NaN, 0 wall escapes) |
+| One-way ledge stress test | **16,498 contacts**, **0 tunneling crossings** |
+| Canonical binary recipe (80 interactions + melt wave) | **939 bytes** (**26,624.07x** smaller than 25 MB video) |
+| Cross-engine deterministic replay (Node Vitest vs Chrome V8) | **Bit-identical SHA-256** at ticks 60, 120, and 240 |
+
+Reproduce these live in the browser at `/benchmark` or via `npm test`.
+
+## Prior Art Comparison
+
+| Capability | Static Photo Filters / Liquify Tools | Generative Video APIs | **MELTFRAME** |
+|---|---|---|---|
+| Interactive real-time physics (torch, stir, gravity tilt, ledges) | No | No (baked video) | **Yes (60 FPS WebGL2 + PBF Worker)** |
+| Clean background reconstruction behind melting subject | No | Often hallucinates background drift | **Yes (plate-only refraction)** |
+| Deterministic shareable replay size | N/A | 10–30 MB MP4/WebM | **< 1 KB canonical binary recipe** |
+| Cryptographic state verification | No | No | **SHA-256 recipe & state hashes** |
+| Forkable physics lineage | No | Re-roll prompt | **PostgreSQL `ltree` remix trees** |
+
+## Local Setup
+
+Prerequisites: Node.js 24 (or 22+), npm, and Docker (optional, for the local Amplify Gen 3 backend stack).
+
+```bash
+cd web
+npm ci
+npm test
+npx tsc --noEmit
+npm run lint
+npm run build
+npm run start
+```
+
+Open `http://localhost:3000`:
+- `/` — Instant zero-login Studio (`Espresso`, `Ruby Apple`, `Ceramic Robot`, plus Photo Upload / Camera with refine brush & clean-plate preview)
+- `/gallery` — Curated + cloud melts with material filters and `ltree` remix lineage badges
+- `/m/[id]` and `/m/recipe?s=...&r=...` — Live deterministic WebGL2 replay, SHA-256 verification, and 1-click Remix
+- `/benchmark` — Interactive physics conservation, replay hash, particle scaling SVG chart, and JSON report download
+
+### Optional Local Amplify Gen 3 Backend
+
+```bash
+cd web
+aws amplifygen3 local run
+# In a second terminal after Docker stack is up:
+aws amplifygen3 local migration apply
+```
+
+Verify RLS isolation once backend URL and publishable key are configured:
+
+```bash
+cd web
+AMPLIFY_BACKEND_URL=... AMPLIFY_BACKEND_PUBLISHABLE_KEY=... node scripts/check-rls.mjs
+```
+
+### Environment Variables (Cloud / Full-Stack Mode)
+
+Browser-safe (inlined in `web/next.config.ts`):
+- `AMPLIFY_BACKEND_URL`
+- `AMPLIFY_BACKEND_PUBLISHABLE_KEY`
+
+Server-only (Amplify secrets / integrations — never exposed to clients):
+- `BEDROCK_MODEL_ID` (e.g., an active Amazon Nova 2 Lite model/inference profile ID; do **not** use `amazon.nova-canvas-v1:0`, retired Sept 30, 2026)
+- `BEDROCK_REGION` (defaults to `AWS_REGION` or `us-east-1`)
+- `BUCKET_NAME` and `BUCKET_REGION` (attached via `aws amplifygen3 integration connect s3`)
+
+## Estimated Running Cost (Free-Tier / Hobby Scenario)
+
+| Component | Free-Tier / Basic Allowance | Estimated Cost at 1,000 Melts/Month |
+|---|---|---|
+| **Amplify Hosting & Aurora Postgres** | Basic plan ($0, 1M CDN req, 100 BCU-h, 2 GB DB) | **$0.00** |
+| **Recipe Storage (1,000 melts)** | ~1 KB/recipe (~1 MB total vs ~25 GB for video) | **~$0.00** |
+| **Amazon Bedrock (optional `/api/analyze`)** | Small resized preview, Nova 2 Lite Vision | **~$0.10 – $0.50** |
+| **Amazon S3 (optional published assets)** | ~500 KB prepared set per published melt (~0.5 GB) | **~$0.01** |
+| **EventBridge Scheduler + Lambda** | 1 daily invocation (30/month) | **$0.00** |
+
+## AWS Agent Toolkit Proof
+
+See [`docs/agent-toolkit/`](./docs/agent-toolkit/) for the `aws-amplify` (v3) skill installation log, `aws amplifygen3 local init --type fullstack` log, and the explicit boundary between the Amplify skill-managed app and the SAM housekeeping stack.
+
+## Open-Source Credits
+
+Built with Next.js (MIT), React (MIT), Tailwind CSS (MIT), TypeScript (Apache-2.0), Lucide Icons (ISC), Zod (MIT), Vercel AI SDK (`ai`, `@ai-sdk/amazon-bedrock`, Apache-2.0), AWS SDK for JavaScript v3 (Apache-2.0), and Vitest (MIT).

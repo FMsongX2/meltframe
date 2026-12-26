@@ -1,0 +1,38 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: MELTFRAME daily housekeeping Lambda (EventBridge Scheduler -> Node.js 24)
+
+Parameters:
+  AmplifyBackendUrl:
+    Type: String
+    Description: Base URL of the deployed AWS Amplify Gen 3 backend (for health probe and scheduled maintenance).
+  BackendRoleArn:
+    Type: String
+    Default: ''
+    Description: Optional IAM role ARN for signing service_role PostgREST cleanup requests.
+
+Resources:
+  HousekeepingFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Runtime: nodejs24.x
+      Handler: handler.handler
+      CodeUri: .
+      Timeout: 30
+      MemorySize: 256
+      Environment:
+        Variables:
+          AMPLIFY_BACKEND_URL: !Ref AmplifyBackendUrl
+      Events:
+        DailyHousekeeping:
+          Type: ScheduleV2
+          Properties:
+            ScheduleExpression: rate(1 day)
+            Description: Prune expired quota counters, check stale pending uploads, and probe backend health.
+            RetryPolicy:
+              MaximumRetryAttempts: 2
+
+Outputs:
+  HousekeepingFunctionArn:
+    Description: ARN of the MELTFRAME daily housekeeping Lambda function.
+    Value: !GetAtt HousekeepingFunction.Arn

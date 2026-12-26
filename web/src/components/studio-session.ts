@@ -1,10 +1,18 @@
 import {decodeImage,surface,type Scene} from '../lib/prep';
-import type {Buffers,DemoMeta,WorkerInput,WorkerOutput} from '../lib/physics/types';
+import type {Buffers,DemoMeta,MeltRecipe,WorkerInput,WorkerOutput} from '../lib/physics/types';
+import {isDemo,type MeltDetail} from '../lib/backend/curated';
 import {createFluidRenderer} from '../lib/renderer/webgl-fluid';
 
-export async function demo(id:string,signal:AbortSignal):Promise<Scene>{
+export async function demo(id:string,signal:AbortSignal,melt?:MeltDetail,recipe?:MeltRecipe):Promise<Scene>{
   async function get(path:string){const response=await fetch(path,{signal});if(!response.ok)throw new Error('Could not open demo');return response;}
-  const meta:DemoMeta=await (await get(`/demos/${id}/meta.json`)).json();
+  let meta:DemoMeta;
+  if(isDemo(id))meta=await (await get(`/demos/${id}/meta.json`)).json();
+  else if(melt?.dimensions&&recipe){
+    const [width,height]=melt.dimensions,base=`/api/melts/${melt.id}/assets`;
+    meta={id,title:melt.title,width,height,defaultMaterial:recipe.material,lightDirection:recipe.lightDirection,ledges:recipe.ledges,foregroundCoverage:0,
+      assets:{photo:melt.thumbnailUrl,foreground:`${base}/foreground`,plate:`${base}/plate`,mask:`${base}/mask`}};
+  }else throw new Error('Unsupported scene.');
+  if(recipe)meta.lightDirection=recipe.lightDirection;
   async function asset(path:string){
     const image=await decodeImage(await (await get(path)).blob());
     const ctx=surface(meta.width,meta.height);ctx.drawImage(image,0,0);if('close' in image)image.close();return ctx.canvas;
@@ -16,10 +24,12 @@ function save(blob:Blob,ext:string){
   const link=document.createElement('a');link.href=URL.createObjectURL(blob);link.download=`meltframe.${ext}`;link.click();
   setTimeout(()=>URL.revokeObjectURL(link.href),1000);
 }
-export function openSession(worker:Worker,scene:Scene,host:HTMLElement,hud:HTMLElement,notify:(s:string)=>void,ready:()=>void){
+type SessionOptions={recipe?:MeltRecipe;onRecipe?:(recipe:MeltRecipe)=>void;onTick?:(tick:number)=>void;onHash?:(hash:string)=>void};
+export function openSession(worker:Worker,scene:Scene,host:HTMLElement,hud:HTMLElement|null,notify:(s:string)=>void,ready:()=>void,options:SessionOptions={}){
   const {meta,foreground}=scene;
   const rgba=foreground.getContext('2d')!.getImageData(0,0,meta.width,meta.height).data;
   let playing=false,raf=0,last=0,busy=true,first=true,buffers:Buffers|undefined,recorder:MediaRecorder|undefined;
+  let restarting=false;
   const send=(message:WorkerInput,transfer:Transferable[]=[])=>worker.postMessage(message,transfer);
   const renderer=createFluidRenderer(host,scene,()=>{if(!busy)ping();});
   function ping(){
@@ -37,18 +47,28 @@ export function openSession(worker:Worker,scene:Scene,host:HTMLElement,hud:HTMLE
   worker.onerror=e=>{play(false);notify(e.message||'Physics worker unavailable.');};
   worker.onmessage=({data:f}:MessageEvent<WorkerOutput>)=>{
     if(f.type==='error'){play(false);notify(f.message);return;}
+    if(restarting){
+      if(f.type!=='frame'||f.tick!==0)return;
+      restarting=false;
+    }
+    if(f.type==='recipe'){options.onRecipe?.(f.recipe);return;}
     if(f.type==='hash'){
+      if(options.onHash){options.onHash(f.hash);return;}
       if(navigator.clipboard)navigator.clipboard.writeText(f.hash).then(()=>notify(`Copied ${f.hash.slice(0,12)}…`),()=>notify(f.hash));else notify(f.hash);
       return;
     }
     if(f.type!=='frame')return;
     busy=false;renderer.render(f);buffers={mask:f.mask,particles:f.particles};
     if(first){first=false;ready();}
-    if(f.tick%6===0||!playing||f.tick===1)hud.textContent=`${Math.round(f.fps)} FPS   /   Physics ${f.stepMs.toFixed(1)} ms   /   ${f.particleCount.toLocaleString('en-US')} particles   /   ${Math.round(f.meltedRatio*100)}% melted   /   Recipe size ${(f.recipeBytes/1024).toFixed(2)} KB vs 25 MB video`;
+    options.onTick?.(f.tick);
+    if(hud&&(f.tick%6===0||!playing||f.tick===1))hud.textContent=`${Math.round(f.fps)} FPS   /   Physics ${f.stepMs.toFixed(1)} ms   /   ${f.particleCount.toLocaleString('en-US')} particles   /   ${Math.round(f.meltedRatio*100)}% melted   /   Recipe size ${(f.recipeBytes/1024).toFixed(2)} KB vs 25 MB video`;
     if(playing&&!raf)raf=requestAnimationFrame(pulse);
   };
-  send({type:'init',rgba,meta,particleCount:matchMedia('(max-width: 680px)').matches?4500:8500},[rgba.buffer]);
+  // The worker seeks to recipe.ticks on init. Replay streams the same events from zero.
+  const recipe=options.recipe?{...options.recipe,ticks:0}:undefined;
+  send({type:'init',rgba,meta,recipe,particleCount:matchMedia('(max-width: 680px)').matches?4500:8500},[rgba.buffer]);
   return {send,play,
+    restart(){restarting=true;busy=true;send({type:'reset'});play(true);},
     async png(){const blob=await renderer.exportPng();if(blob)save(blob,'png');else notify('Could not capture this frame.');},
     record(){
       if(recorder){recorder.stop();recorder=undefined;return false;}

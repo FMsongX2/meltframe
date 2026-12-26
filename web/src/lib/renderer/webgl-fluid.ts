@@ -18,6 +18,7 @@ void main(){
  vec4 f=texture(b,uv);
  float solidAlpha=f.a*texture(c,uv).r;
  float contactShadow=(solid(uv-vec2(.004,.012))+solid(uv-vec2(.008,.020))+solid(uv-vec2(.002,.006)))/3.;
+ contactShadow*=smoothstep(0.55, 0.72, uv.y);
  vec3 plate=texture(a,uv).rgb*(1.-.18*contactShadow*(1.-solidAlpha));
  color=vec4(mix(plate,f.rgb,solidAlpha),1.);
 }`;

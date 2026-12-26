@@ -2,13 +2,16 @@
 import Link from 'next/link';
 import {useEffect,useRef,useState,type PointerEvent} from 'react';
 import {Activity,Camera,ChevronRight,Copy,Download,Droplet,Flame,Minus,Pause,Play,RotateCcw,Spline,Upload,Video,Waves,Wind} from 'lucide-react';
-import type {Ledge,MaterialId,Point,WorkerInput} from '../lib/physics/types';
+import type {Ledge,MaterialId,MeltRecipe,Point,WorkerInput} from '../lib/physics/types';
+import {encodeRecipe,recipeToBase64Url} from '../lib/physics/recipe';
+import {demos,isDemo,parseRecipe,sharedRecipe,type MeltDetail} from '../lib/backend/curated';
+import {getSessionUser,isBackendConfigured} from '../lib/backend/browser';
+import AuthModal from './AuthModal';
 import type {Scene} from '../lib/prep';
 import {demo,openSession} from './studio-session';
 import UploadPrepModal from './UploadPrepModal';
 import GravityCompass from './GravityCompass';
 
-const demos={espresso:'Espresso',apple:'Ruby Apple',toy:'Ceramic Robot'};
 const swatches:[MaterialId,string,string][]=[['honey','Honey','Amber ribbons'],['mercury','Mercury','Mirror beads'],['oil_paint','Oil Paint','Rich pigment'],['water','Water','Clear splash'],['molten_glass','Molten Glass','Radiant folds']];
 const tools=[['Heat Torch',Flame],['Stir',Wind],['Ledges',Spline]] as const;
 type Tool=typeof tools[number][0];
@@ -18,30 +21,72 @@ const unit=(v:number)=>Math.max(0,Math.min(1,v));
 export default function MeltStudio(){
   const [source,select]=useState<Source>('espresso'),[revision,reset]=useState(0),[file,setFile]=useState<File>();
   const picker=useRef<HTMLInputElement>(null),camera=useRef<HTMLInputElement>(null);
-  function choose(s:Source){select(s);reset(n=>n+1);setFile(undefined);}
+  const [auth,setAuth]=useState(false),[signedIn,setSignedIn]=useState(false),[error,setError]=useState('');
+  const [remix,setRemix]=useState<MeltRecipe>();
+  const loading=useRef<AbortController|null>(null);
+  function choose(s:Source){loading.current?.abort();setError('');setRemix(undefined);select(s);reset(n=>n+1);setFile(undefined);}
+  useEffect(()=>{
+    const abort=new AbortController();loading.current=abort;
+    const params=new URLSearchParams(window.location.search),id=params.get('remix');
+    if(isBackendConfigured())getSessionUser().then(user=>setSignedIn(!!user));
+    async function restore(){
+      let melt:MeltDetail|undefined;
+      if(id){
+        const response=await fetch(`/api/melts/${encodeURIComponent(id)}`,{signal:abort.signal});
+        if(!response.ok)throw new Error();
+        melt=(await response.json()).melt as MeltDetail;
+        if(!melt.allowRemix)throw new Error();
+      }
+      const recipe=melt?parseRecipe(melt.recipeBase64):sharedRecipe(params.get('s'),params.get('r'));
+      const scene=await demo(recipe.scene,abort.signal,melt,recipe);
+      if(abort.signal.aborted)return;
+      // Start a new timeline using the last edited controls, not the original gestures.
+      for(const event of recipe.events){
+        if(event.type==='material')recipe.material=event.material;
+        if(event.type==='gravity')recipe.gravity=event.gravity;
+        if(event.type==='ledges')recipe.ledges=event.ledges;
+      }
+      scene.meta.defaultMaterial=recipe.material;scene.meta.ledges=recipe.ledges;
+      setRemix({...recipe,ticks:0,events:[],wave:{...recipe.wave,active:false}});
+      select(scene);reset(n=>n+1);
+    }
+    if(id||params.has('r'))restore().catch(()=>{if(!abort.signal.aborted)setError('This recipe could not be remixed. Choose a demo instead.');});
+    return ()=>abort.abort();
+  },[]);
   function pick(input:HTMLInputElement){setFile(input.files?.[0]);input.value='';}
   return <>
     <header><div className="nav"><Link href="/" className="brand"><Droplet fill="currentColor"/> MELTFRAME</Link><span className="tag">Every photo has a melting point.</span>
       <nav><Link href="/" aria-current="page">Studio</Link><Link href="/gallery">Gallery</Link><Link href="/benchmark">Benchmark</Link></nav>
+      {isBackendConfigured()&&!signedIn&&<button onClick={()=>setAuth(true)}>Sign In</button>}
       <button className="upload" onClick={()=>picker.current?.click()}><Upload/> Upload Photo</button>
       <button className="camera" aria-label="Take a photo" onClick={()=>camera.current?.click()}><Camera/></button>
       <input hidden ref={picker} type="file" accept="image/*" onChange={e=>pick(e.currentTarget)}/>
       <input hidden ref={camera} type="file" accept="image/*" capture="environment" onChange={e=>pick(e.currentTarget)}/></div></header>
     <main>
       <div className="scenes"><h1>Studio</h1><div className="controls">{(Object.keys(demos) as (keyof typeof demos)[]).map(id=><button key={id} aria-pressed={source===id} onClick={()=>choose(id)}><span style={{backgroundImage:`url(/demos/${id}/photo.webp)`}}/>{demos[id]}</button>)}</div></div>
-      <Workspace key={revision} source={source} reset={()=>choose(source)}/>
+      {error&&<p role="alert">{error}</p>}
+      <Workspace key={revision} source={source} remix={remix} reset={()=>reset(n=>n+1)}/>
     </main>
+    {auth&&<AuthModal close={()=>setAuth(false)} authenticated={()=>{setSignedIn(true);setAuth(false);}}/>}
     {file&&<UploadPrepModal file={file} load={choose} close={()=>setFile(undefined)}/>}
   </>;
 }
-function Workspace({source,reset}:{source:Source;reset:()=>void}){
+async function shareRecipe(recipe:MeltRecipe,notify:(message:string)=>void){
+  if(!isDemo(recipe.scene)){notify('Uploaded photos stay local. Sharing them requires configured cloud storage.');return;}
+  const size=encodeRecipe(recipe).length;
+  if(size>65536){notify('This recipe exceeds the 64 KB sharing limit.');return;}
+  const url=`${location.origin}/m/recipe?s=${recipe.scene}&r=${recipeToBase64Url(recipe)}`;
+  try{await navigator.clipboard.writeText(url);notify(`Copied ${size} B recipe link`);}
+  catch{window.prompt(`Copy ${size} B recipe link`,url);}
+}
+function Workspace({source,reset,remix}:{source:Source;reset:()=>void;remix?:MeltRecipe}){
   const host=useRef<HTMLDivElement>(null),hud=useRef<HTMLSpanElement>(null),session=useRef<ReturnType<typeof openSession>|null>(null);
   const [ready,setReady]=useState(false),[playing,setPlaying]=useState(false),[started,setStarted]=useState(false),[wave,setWave]=useState(false);
   const [material,setMaterial]=useState<MaterialId>('honey'),[tool,setTool]=useState<Tool>('Heat Torch'),[ledges,setLedges]=useState<Ledge[]>([]);
   const [message,notify]=useState(''),[recording,record]=useState(false),[stats,toggle]=useState(true);
   const drag=useRef<{point:Point;line:number;vertex:number}|null>(null),cursor=useRef<HTMLDivElement>(null);
   const ratio=typeof source==='string'?4/3:source.meta.width/source.meta.height;
-  const [gravity,setGravity]=useState<Point>([0,980]),[tilted,setTilted]=useState(false);
+  const [gravity,setGravity]=useState<Point>(remix?.gravity??[0,980]),[tilted,setTilted]=useState(false);
   const pour=useRef(0);
   useEffect(()=>{
     const abort=new AbortController();
@@ -50,12 +95,12 @@ function Workspace({source,reset}:{source:Source;reset:()=>void}){
       if(abort.signal.aborted)return;
       setMaterial(scene.meta.defaultMaterial);setLedges(scene.meta.ledges);
       const worker=new Worker(new URL('../workers/physics.worker.ts',import.meta.url),{type:'module'});
-      try{session.current=openSession(worker,scene,host.current!,hud.current!,notify,()=>setReady(true));}
+      try{session.current=openSession(worker,scene,host.current!,hud.current!,notify,()=>setReady(true),{recipe:remix,onRecipe:r=>shareRecipe(r,notify)});}
       catch(error){worker.terminate();throw error;}
     }
     start().catch(e=>{if(!abort.signal.aborted)notify(String(e));});
     return ()=>{cancelAnimationFrame(pour.current);abort.abort();session.current?.dispose();session.current=null;};
-  },[source]);
+  },[source,remix]);
   const send=(m:WorkerInput)=>session.current?.send(m);
   function play(value:boolean){session.current?.play(value);setPlaying(value);setStarted(true);}
   function melt(){
@@ -114,6 +159,7 @@ function Workspace({source,reset}:{source:Source;reset:()=>void}){
         <button disabled={!started} onClick={()=>play(!playing)}>{playing?<Pause/>:<Play/>}{playing?'Pause':'Resume'}</button>
         <button aria-pressed={tilted} onClick={tiltPour}><Droplet/>Tilt Pour</button>
         <button onClick={reset}><RotateCcw/>Reset</button>
+        <button onClick={()=>send({type:'requestRecipe'})}><Copy/>Share Recipe</button>
         <button onClick={()=>session.current?.png()}><Download/>Export PNG</button>
         <button aria-pressed={recording} onClick={()=>record(session.current?.record()??false)}><Video/>{recording?'Stop recording':'Record WebM'}</button>
       </fieldset>
