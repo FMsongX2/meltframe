@@ -1,6 +1,7 @@
 # MELTFRAME Demo Video Script & Storyboard
 
-- **Target Duration:** 2:30 (strictly under the 3:00 maximum)
+- **Target Duration:** 2:17 final rendered MP4 (strictly under the 3:00 maximum)
+- **Published Demo Video:** https://youtu.be/UYp0umKn4eA
 - **Aspect Ratio:** 16:9 (1920×1080, 60 FPS screen capture)
 - **Audio:** Clear voiceover + MELTFRAME's original procedural Web Audio ASMR foley (no copyrighted music, no third-party sound effects)
 - **Mandatory Verbal Disclosure:** Included at 0:08–0:14 (*"I built MELTFRAME for the AWS Amplify your Ideas Competition."*)
@@ -33,7 +34,7 @@ Upload or capture any photo and watch it melt into real-time 2.5D and 3D optical
 
 Live App (AWS Amplify Gen 3): https://meltframe.amplify.app
 Source Code (MIT License): https://github.com/FMsongX2/meltframe
-Builder Center Article: [ARTICLE_URL]
+Builder Center Article: https://builder.aws.com/project/3O3QCJqBg0DFJNjooX7FrRe8drB/meltframe-turn-any-photo-into-real-time-3d-optical-liquid-and-granular-physics-on-aws-amplify-gen-3
 
 Built with:
 - AWS Amplify Gen 3 Hosting & Managed Aurora PostgreSQL 17 (ltree, pgvector, pgcrypto, RLS)

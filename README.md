@@ -5,7 +5,8 @@
 Upload or snap any photo, isolate the foreground object, reconstruct the background behind it, and watch the object melt into real-time optical liquid—dripping across scene ledges with its original photographic textures and colors intact. Built on **AWS Amplify Gen 3** for the **Amplify Your Ideas Competition** (`#personal-expression`).
 
 - **Live URL:** https://meltframe.amplify.app (AWS Amplify Gen 3, `us-east-1`)
-- **Demo Video:** Pending YouTube upload
+- **Demo Video:** https://youtu.be/UYp0umKn4eA (`2:17`, `#AWSAmplifyCompetition`)
+- **AWS Builder Center Project:** https://builder.aws.com/project/3O3QCJqBg0DFJNjooX7FrRe8drB/meltframe-turn-any-photo-into-real-time-3d-optical-liquid-and-granular-physics-on-aws-amplify-gen-3
 - **Category:** `#personal-expression`
 - **License:** [MIT](./LICENSE)
 

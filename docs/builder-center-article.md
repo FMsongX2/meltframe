@@ -2,9 +2,9 @@
 
 **Category:** `#personal-expression` (Personal Expression)
 
-- **Live App (AWS Amplify Gen 3):** https://meltframe.amplify.app
-- **Public GitHub Repository (MIT License):** https://github.com/FMsongX2/meltframe
-- **Demo Video (< 3 min):** `[DEMO_VIDEO_URL — pending YouTube upload]`
+- **Live App (AWS Amplify Gen 3):** [https://meltframe.amplify.app](https://meltframe.amplify.app)
+- **Public GitHub Repository (MIT License):** [https://github.com/FMsongX2/meltframe](https://github.com/FMsongX2/meltframe)
+- **Demo Video (< 3 min):** [https://youtu.be/UYp0umKn4eA](https://youtu.be/UYp0umKn4eA)
 
 ---
 
@@ -23,7 +23,7 @@ Instead of saving 25 MB videos, every interactive melt compiles into a **canonic
 
 ### How AWS Amplify Gen 3 and AWS Services Fit Together
 
-MELTFRAME was scaffolded and built using the official **`aws-amplify` (v3) skill** installed via the **AWS Agent Toolkit** (installation and initialization logs are archived in `docs/agent-toolkit/`):
+MELTFRAME was scaffolded, configured, and deployed using the official **`aws-amplify` (v3) skill** installed via the **AWS Agent Toolkit**. Complete, verifiable command logs are archived in the public repository at [`docs/agent-toolkit/`](https://github.com/FMsongX2/meltframe/tree/main/docs/agent-toolkit) (`add-skill-pi.log`, `local-init.log`, `cloud-create.log`, `integrations-preview.log`, `preview-deploy.log`, `integrations-production.log`, `production-deploy.log`, and `production-deploy-w6.log`, plus live `check-rls.mjs` verification passing `9/9` Row Level Security isolation checks against both `preview` and `production`):
 
 - **AWS Amplify Gen 3 Hosting (Basic free tier):** Delivers the Next.js 16 (Node.js 24) application with managed HTTPS, WAF, and zero-login instant access to `/`, `/gallery`, `/m/[id]`, and `/benchmark`.
 - **Managed Aurora PostgreSQL 17 (Amplify Gen 3 Backend):** Stores prepared asset metadata, published melts, reactions, and quotas across four additive SQL migrations (`web/migrations/20261226000001`–`000004`), combining `pgcrypto`, `ltree` (forkable remix lineage trees), `pgvector` HNSW indexes (visual similarity discovery), `pg_trgm`, and strict Row Level Security using `(select auth.uid())`.
@@ -71,15 +71,13 @@ If we started over, we would run visual screenshot QA across narrow mobile and s
 
 ## Cost of Running MELTFRAME
 
-MELTFRAME is engineered to run comfortably on the **AWS Amplify Gen 3 Basic ($0)** free tier, keeping heavy real-time simulation and optical rendering on the user's device:
+MELTFRAME is engineered to run comfortably on the **AWS Amplify Gen 3 Basic ($0)** free tier, keeping heavy real-time simulation, Depth Anything V2 neural 3D reconstruction, and optical rendering on the user's device (estimated monthly cost at 1,000 melts/month):
 
-| AWS Component | Allowance / Pricing Basis | Estimated Monthly Cost (1,000 Melts) |
-|---|---|---|
-| **AWS Amplify Gen 3 Hosting & Aurora Postgres 17** | Basic plan ($0: 1M CDN requests, 100 BCU-h, 2 GB DB) | **$0.00** |
-| **Recipe Storage (1,000 melts)** | ~1 KB binary recipe each (~1 MB total vs ~25 GB video) | **$0.00** |
-| **Amazon Bedrock (Nova 2 Lite, optional `/api/analyze`)** | Resized ≤512 px preview; $0 when using local heuristic fallback | **~$0.10 – $0.50** |
-| **Amazon S3 (optional published custom photo sets)** | ~500 KB per published melt (~0.5 GB total) | **~$0.01** |
-| **EventBridge Scheduler + Lambda (`housekeeping/`)** | 1 daily probe (30 invocations/month, well within free tier) | **$0.00** |
-| **Total Estimated Monthly Cost** | | **$0.00 – $0.51 / month** |
+- **AWS Amplify Gen 3 Hosting & Aurora PostgreSQL 17:** **$0.00 / month** (Basic plan: 1M CDN requests, 100 BCU-h, 2 GB DB)
+- **Recipe Storage (1,000 melts):** **$0.00 / month** (~1 KB canonical binary recipe each, ~1 MB total vs ~25 GB for video)
+- **Amazon Bedrock (Nova 2 Lite, optional `/api/analyze`):** **~$0.10 – $0.50 / month** (resized ≤512 px preview; **$0.00** when using the instant local heuristic fallback)
+- **Amazon S3 (optional published custom photo sets):** **~$0.01 / month** (~500 KB per published melt, ~0.5 GB total)
+- **EventBridge Scheduler + Lambda (`housekeeping/`):** **$0.00 / month** (1 daily probe = 30 invocations/month, well within free tier)
+- **Total Estimated Monthly Cost:** **$0.00 – $0.51 / month**
 
 Core zero-login studio demos, 2.5D/3D real-time melting, Granularity morphing, Shorts WebM recording with procedural ASMR, `/benchmark`, and stateless `/m/recipe` replays incur **$0.00** in inference or media-storage cost.
